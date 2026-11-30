@@ -1,5 +1,13 @@
 import assert from 'node:assert';
-import { chaveTelefone, conteudoMensagem, escolherDono, telefoneWhatsApp, imagemDaCampanha, suspeitaDeRecebimento, inicioSilencio, feriadoNacional } from './whatsapp.js';
+import { chaveTelefone, contaWhats, vendedorDaConta, conteudoMensagem, escolherDono, telefoneWhatsApp, imagemDaCampanha, suspeitaDeRecebimento, inicioSilencio, feriadoNacional } from './whatsapp.js';
+
+// Contas: número de vendedor só vendedor_<id>; o resto vira o padrão
+assert.strictEqual(contaWhats('vendedor_12'), 'vendedor_12');
+assert.strictEqual(contaWhats('campanhas'), 'campanhas');
+assert.strictEqual(contaWhats('vendedor_0'), 'provedor');
+assert.strictEqual(contaWhats("vendedor_1'; --"), 'provedor');
+assert.strictEqual(vendedorDaConta('vendedor_12'), 12);
+assert.strictEqual(vendedorDaConta('provedor'), null);
 
 assert.strictEqual(telefoneWhatsApp('(41) 99901-2223'), '5541999012223');
 assert.strictEqual(telefoneWhatsApp('(41)35238200'), '554135238200');

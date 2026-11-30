@@ -493,8 +493,10 @@ export const enviarDocumento = (
   enviar('POST', `/api/crm/${tipo}/${encodeURIComponent(String(id))}/enviar`, dados);
 
 /** Consulta no provedor se o número do WhatsApp gravado em Configurações está conectado */
-/** Conta do WhatsApp: a padrão ou a das campanhas (Configurações › WhatsApp) */
-export type ContaWhats = 'provedor' | 'campanhas';
+/** Conta do WhatsApp: a padrão, a das campanhas ou a de um vendedor (vendedor_<id do usuário>) (Configurações › WhatsApp) */
+export type ContaWhats = 'provedor' | 'campanhas' | `vendedor_${number}`;
+/** Números de WhatsApp dos vendedores configurados (Configurações › WhatsApp) */
+export const fetchNumerosVendedores = (): Promise<{ conta: ContaWhats; nome: string; usuario_id: number }[]> => get('/api/config/whatsapp/numeros');
 export const testarWhatsApp = (conta: ContaWhats = 'provedor'): Promise<{ conectado: boolean; numero?: string; mensagem: string }> =>
   enviar('POST', `/api/config/whatsapp/${conta}/testar`);
 
@@ -651,8 +653,10 @@ export interface ConversaResumo {
   aguardando_desde: string | null;
   /** 1ª mensagem do cliente no atendimento atual (depois do último encerramento) */
   chegou_em: string | null;
-  /** Número por onde a conversa entrou: provedor (padrão) ou campanhas */
-  conta: 'provedor' | 'campanhas';
+  /** Número por onde a conversa entrou: provedor (padrão), campanhas ou o de um vendedor */
+  conta: ContaWhats;
+  /** Nome do número do vendedor ("WhatsApp de Fulano"); null nos outros números */
+  conta_nome: string | null;
   /** Pausada por quem atendia: voltou para a Fila de Chamados */
   pausada: boolean;
   /** Última mensagem privada (oculta: de outro departamento, sem o conteúdo) */
@@ -666,6 +670,8 @@ export interface MensagemWhatsApp {
   texto: string | null;
   arquivo_nome: string | null;
   situacao: 'pendente' | 'enviada' | 'entregue' | 'lida' | 'falhou' | 'recebida';
+  /** Número por onde a mensagem passou (null = de antes dessa informação) */
+  conta: ContaWhats | null;
   usuario_nome: string | null;
   campanha: boolean;
   /** Mensagem automática (Configurações › Mensagens automáticas) */
@@ -711,9 +717,11 @@ export const fetchConversa = (
   /** Bot ou jornada atendem este número (há para onde devolver) */
   com_bot: boolean;
   /** Número por onde o cliente escreveu por último: a resposta já vem com ele escolhido */
-  conta: 'provedor' | 'campanhas';
-  /** Há WhatsApp das campanhas configurado (a tela mostra a escolha do número) */
-  tem_campanhas: boolean;
+  conta: ContaWhats;
+  /** Números por onde o usuário pode enviar (com mais de um, a tela mostra a escolha) */
+  numeros: { conta: ContaWhats; nome: string }[];
+  /** Nome de cada número (etiqueta das mensagens quando a conversa passou por mais de um) */
+  nomes_contas: Record<string, string>;
   /** Há atendimento em andamento (o botão Encerrar aparece) */
   encerravel: boolean;
   nome_contato: string | null;
@@ -736,8 +744,8 @@ export const responderConversa = (
   arquivo?: ArquivoConversa | null,
   /** Mensagem da conversa que esta responde (aparece citada no WhatsApp do cliente) */
   respostaDe?: number | null,
-  /** Número que envia: o principal ou o das campanhas */
-  conta?: 'provedor' | 'campanhas',
+  /** Número que envia: o principal, o das campanhas ou o de um vendedor */
+  conta?: ContaWhats,
 ): Promise<{ success: boolean; telefone: string; atividade_concluida: boolean }> =>
   enviar('POST', `/api/whatsapp/conversas/${encodeURIComponent(telefone)}`, {
     texto,

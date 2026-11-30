@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { pool } from './db.js';
-import { podeAcessar } from './permissoes.js';
+import { ehAdmin, podeAcessar } from './permissoes.js';
 import { lerConfig } from './config.js';
 import { USUARIOS, USUARIOS_FILIAL } from './erp.js';
 
@@ -141,7 +141,7 @@ export function createNotificacoesRouter(): Router {
   /** Grava as desligadas de um usuário: só administradores (como as permissões) */
   router.put('/usuarios/:id/notificacoes', async (req: Request, res: Response) => {
     try {
-      if (res.locals.usuario?.tipo !== 'admin') return res.status(403).json({ error: 'Somente administradores alteram as notificações dos usuários.' });
+      if (!ehAdmin(res.locals.usuario)) return res.status(403).json({ error: 'Somente administradores alteram as notificações dos usuários.' });
       const emp = res.locals.empresaId;
       const id = Number(req.params.id) || 0;
       const lista = (Array.isArray(req.body?.desligadas) ? req.body.desligadas : []).map(String).filter((t: string) => NOTIFICACOES_OPCIONAIS.includes(t));

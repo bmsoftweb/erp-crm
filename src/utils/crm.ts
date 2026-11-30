@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { FieldDef, RegistroCrud } from '../types';
 import { hojeIso } from './formatters';
+import { ehAdmin } from './menu';
 
 export const TIPOS_ATIVIDADE: { value: string; label: string; icon: LucideIcon }[] = [
   { value: 'ligacao', label: 'Ligação', icon: Phone },
@@ -50,7 +51,7 @@ export function comPrefixo(field: FieldDef, row: RegistroCrud, valor: unknown): 
  */
 export function podeExcluirAtividade(row: RegistroCrud, usuario: { id: string; tipo: string } | null | undefined): boolean {
   if (!usuario) return false;
-  if (usuario.tipo === 'admin') return true;
+  if (ehAdmin(usuario)) return true;
   const dono = row.criado_por ?? row.executor_id;
   return dono != null && String(dono) === String(usuario.id);
 }

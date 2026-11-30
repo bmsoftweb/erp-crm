@@ -356,6 +356,7 @@ const PERIODICIDADES = [
  * só o Administrador tem regras próprias (Usuários, Configurações, permissões, assumir conversa de outro)
  */
 export const PERFIS = [
+  { value: 'super', label: 'Super' },
   { value: 'admin', label: 'Administrador' },
   { value: 'gerente', label: 'Gerente' },
   { value: 'supervisor', label: 'Supervisor' },
@@ -1802,7 +1803,7 @@ export const RESOURCES: ResourceDef[] = [
       { name: 'telefone', label: 'WhatsApp', type: 'text', listed: true, maxLength: 20, hint: 'Com DDD: recebe os lembretes das atividades dos negócios dele' },
       { name: 'cargo', label: 'Cargo', type: 'text', listed: true, maxLength: 80 },
       { name: 'departamento_id', label: 'Departamento', type: 'text', listed: true, filterable: true, ref: { resource: 'departamentos', labelField: 'nome' } },
-      { name: 'tipo', label: 'Perfil', type: 'enum', required: true, listed: true, filterable: true, options: PERFIS, default: 'client', hint: 'Administrador acessa tudo; os demais, o que estiver liberado em Permissões' },
+      { name: 'tipo', label: 'Perfil', type: 'enum', required: true, listed: true, filterable: true, options: PERFIS, default: 'client', hint: 'Super e Administrador acessam tudo (só um Super dá ou tira o perfil Super); os demais, o que estiver liberado em Permissões' },
       {
         name: 'revezamento',
         label: 'Entra no revezamento de leads',

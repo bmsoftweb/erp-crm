@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Loader2, Save, ShieldCheck, X } from 'lucide-react';
 import { fetchNotificacoesDesligadas, salvarNotificacoesDesligadas, salvarPermissoes } from '../services/api';
 import { RegistroCrud, ResourceDef } from '../types';
-import { gruposDoMenu } from '../utils/menu';
+import { ehAdmin, gruposDoMenu } from '../utils/menu';
 import { Toggle } from './Toggle';
 import { AvisoErro } from './AvisoErro';
 
@@ -45,7 +45,7 @@ export const PermissoesUsuario: React.FC<Props> = ({ usuario, resources, onFecha
   const [marcados, setMarcados] = useState<Set<string>>(() => new Set(lerLista(usuario.permissoes) ?? todos));
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const admin = usuario.tipo === 'admin';
+  const admin = ehAdmin(usuario);
   /** Tipos de notificação desligados; null = ainda carregando */
   const [desligadas, setDesligadas] = useState<Set<string> | null>(null);
   useEffect(() => {

@@ -2,6 +2,14 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.229 — 2026-11-29
+
+- Configurações › WhatsApp: seção "WhatsApp dos vendedores" para acrescentar o número de um usuário ativo da empresa (provedor, QR Code, testar, conectar, desconectar e ativar recebimento). A instância não pode repetir a de outro número da empresa; número de vendedor não tem intervalo de campanha. Script `erp-crm/extras/2026-11-26_whatsapp_numeros_vendedores.sql`.
+- Conversas: mensagem que chega no número do vendedor já entra em atendimento com ele, sem bot nem Automação; quando ele escreve pelo celular, a conversa também passa a ser dele. Etiqueta "WhatsApp de <vendedor>" na lista.
+- Conversas: só o vendedor e os gestores (super, admin, gerente, supervisor) veem e respondem as conversas do número dele. Quem tem mais de um número escolhe por qual enviar; número removido faz as respostas saírem pelo principal.
+- Conversas: cada mensagem grava o número por onde passou (`crm_whatsapp_mensagens.conta`) e mostra por qual saiu quando a conversa usou mais de um; apagar mensagem e baixar arquivo usam essa instância.
+- Usuários: perfil "Super", com tudo que o administrador faz; só outro Super dá, tira ou altera o perfil Super.
+
 ## 0.0.228 — 2026-11-25
 
 - Funis de Vendas: a tela já abre com as Etapas expandidas (`detalheAberto` no recurso).

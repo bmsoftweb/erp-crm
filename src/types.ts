@@ -128,7 +128,7 @@ export interface Usuario {
   email: string;
   cargo: string;
   /** admin = Administrador, client = Vendedor (ver PERFIS em server/schema.ts) */
-  tipo?: 'admin' | 'gerente' | 'supervisor' | 'client' | 'funcionario';
+  tipo?: 'super' | 'admin' | 'gerente' | 'supervisor' | 'client' | 'funcionario';
   /** Opções do menu que acessa (ids de utils/menu.ts); null = todas. Administrador acessa tudo */
   permissoes?: string[] | null;
 }

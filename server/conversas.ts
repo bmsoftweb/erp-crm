@@ -1,18 +1,24 @@
 import { Router, Request, Response } from 'express';
 import { pool } from './db.js';
-import { apagarParaTodos, ArquivoEnvio, chaveTelefone, citacaoDa, contaWhats, CONTATO_RECENTE, donoDoTelefone, LEAD_RECENTE, PESSOA_RECENTE, enviarMidiaWhatsApp, enviarWhatsApp, midiaDaMensagem, telefoneWhatsApp, contaDaConversa } from './whatsapp.js';
+import { apagarParaTodos, ArquivoEnvio, chaveTelefone, citacaoDa, contaWhats, CONTATO_RECENTE, donoDoTelefone, gestorWhats, LEAD_RECENTE, numerosWhatsApp, PESSOA_RECENTE, enviarMidiaWhatsApp, enviarWhatsApp, midiaDaMensagem, telefoneWhatsApp, contaDaConversa, vendedorDaConta } from './whatsapp.js';
 import { sincronizarNegocio } from './regras.js';
 import { lerConfig } from './config.js';
 import { atendimentoAtual, encerrarAtendimento, marcarEncerramento, marcarEvento, minutosDevolver, minutosInatividade, mudarAtendimento } from './chatbot.js';
 import { jornadaAtende, lerJornadaConfig } from './jornada.js';
-import { podeAcessar } from './permissoes.js';
+import { ehAdmin, podeAcessar } from './permissoes.js';
 import { notificar } from './notificacoes.js';
 
 /** Mensagem privada: vê quem é do departamento dela ou o administrador; sem departamento, todos */
 function podeVerPrivada(res: Response, departamentoId: unknown): boolean {
   if (!departamentoId) return true;
   const u = res.locals.usuario;
-  return u?.tipo === 'admin' || Number(u?.departamento_id) === Number(departamentoId);
+  return ehAdmin(u) || Number(u?.departamento_id) === Number(departamentoId);
+}
+
+/** Número de vendedor (conversa ou envio): só o próprio vendedor e os gestores; os demais números, todos */
+function podeUsarConta(res: Response, conta: unknown): boolean {
+  const vendedor = vendedorDaConta(conta);
+  return !vendedor || vendedor === Number(res.locals.usuarioId) || gestorWhats(res.locals.usuario?.tipo);
 }
 
 /** Tira o conteúdo da mensagem privada que o usuário não pode ver (fica só o aviso "privada de <departamento>") */
@@ -337,7 +343,7 @@ export function createConversasRouter(): Router {
     try {
       const telefone = req.params.telefone;
       if (!TELEFONE.test(telefone)) return res.status(400).json({ error: 'Telefone inválido.' });
-      if (res.locals.usuario?.tipo !== 'admin') return res.status(403).json({ error: 'Só o administrador pode limpar a conversa.' });
+      if (!ehAdmin(res.locals.usuario)) return res.status(403).json({ error: 'Só o administrador pode limpar a conversa.' });
       const emp = res.locals.empresaId;
       const conn = await pool.getConnection();
       try {
@@ -541,6 +547,8 @@ export function createConversasRouter(): Router {
       const chatbot: any = await lerConfig(String(res.locals.empresaId), 'whatsapp', 'chatbot');
       // A Automação de cada número: quem veio pelo WhatsApp das campanhas é atendido pela das campanhas
       const jornadas = { provedor: await lerJornadaConfig(res.locals.empresaId), campanhas: await lerJornadaConfig(res.locals.empresaId, 'campanhas') };
+      // Nome de cada número (etiqueta na lista: "WhatsApp de Fulano")
+      const nomes = new Map((await numerosWhatsApp(res.locals.empresaId)).map((n) => [n.conta as string, n.nome]));
       const [rows] = await pool.query<any[]>(
         `SELECT w.telefone, x.pessoa_id, COALESCE(p.nome, ld.nome) AS nome, IF(x.pessoa_id, NULL, ld.id) AS lead_id, x.contato_id, c.nome AS contato_nome, COALESCE(c.departamento, c.cargo) AS contato_setor,
                 ${NOME_CONTATO('w')} AS nome_contato, w.direcao, w.tipo, w.texto, w.arquivo_nome, w.situacao,
@@ -573,9 +581,11 @@ export function createConversasRouter(): Router {
             AND (? = 0 OR wc.atendente_id = ?
                  OR (wc.atendente_id IS NULL AND (wc.departamento_id IS NULL
                      OR wc.departamento_id = (SELECT u.departamento_id FROM ${USUARIOS_FILIAL} u WHERE u.id = ? AND u.empresa_id = w.empresa_id))))
+            -- Número de vendedor: só o próprio vendedor e os gestores
+            AND (? = 1 OR COALESCE(wc.conta, 'provedor') NOT LIKE 'vendedor\_%' OR wc.conta = CONCAT('vendedor_', ?))
           ORDER BY w.data_hora DESC, w.id DESC
           LIMIT 200`,
-        [res.locals.empresaId, busca, `%${busca}%`, `%${busca}%`, `%${busca}%`, `%${busca}%`, digitos, `%${digitos}%`, minhas ? 1 : 0, eu, eu],
+        [res.locals.empresaId, busca, `%${busca}%`, `%${busca}%`, `%${busca}%`, `%${busca}%`, digitos, `%${digitos}%`, minhas ? 1 : 0, eu, eu, gestorWhats(res.locals.usuario?.tipo) ? 1 : 0, eu],
       );
       // Estado: em atendimento (alguém pegou), aguardando (humano sem atendente; sem bot, quando o
       // cliente foi o último a escrever) ou com o bot
@@ -583,7 +593,8 @@ export function createConversasRouter(): Router {
         rows.map(({ atendimento, atendente_id, encerrada, ...linha }) => {
           // Última mensagem privada de outro departamento: a prévia não mostra o conteúdo
           const r = mascararPrivada(res, linha);
-          const comBot = jornadaAtende(r.conta === 'campanhas' ? jornadas.campanhas : jornadas.provedor, r.telefone);
+          // Número de vendedor: sem Automação (quem atende é o vendedor)
+          const comBot = !vendedorDaConta(r.conta) && jornadaAtende(r.conta === 'campanhas' ? jornadas.campanhas : jornadas.provedor, r.telefone);
           // Encerrada fica marcada até o cliente mandar mensagem de novo (aí começa outro ciclo)
           const estado = atendente_id
             ? 'atendimento'
@@ -594,7 +605,14 @@ export function createConversasRouter(): Router {
               : comBot
                 ? 'bot'
                 : null;
-          return { ...r, atendente_id: atendente_id ?? null, estado, nao_vistas: Number(r.nao_vistas), pausada: estado === 'aguardando' && Boolean(Number(r.pausada)) };
+          return {
+            ...r,
+            conta_nome: vendedorDaConta(r.conta) ? (nomes.get(r.conta) ?? 'WhatsApp de vendedor') : null,
+            atendente_id: atendente_id ?? null,
+            estado,
+            nao_vistas: Number(r.nao_vistas),
+            pausada: estado === 'aguardando' && Boolean(Number(r.pausada)),
+          };
         }),
       );
     } catch (err: any) {
@@ -613,7 +631,7 @@ export function createConversasRouter(): Router {
   router.post('/whatsapp/mensagens/:id/privada', async (req: Request, res: Response) => {
     try {
       const u = res.locals.usuario;
-      const admin = u?.tipo === 'admin';
+      const admin = ehAdmin(u);
       const [rows] = await pool.query<any[]>('SELECT id, privado_departamento_id FROM crm_whatsapp_mensagens WHERE id = ? AND empresa_id = ?', [
         Number(req.params.id) || 0,
         res.locals.empresaId,
@@ -683,6 +701,8 @@ export function createConversasRouter(): Router {
       const emp = res.locals.empresaId;
       const telefone = req.params.telefone;
       if (!TELEFONE.test(telefone)) return res.status(400).json({ error: 'Telefone inválido.' });
+      const conta = await contaDaConversa(emp, telefone);
+      if (!podeUsarConta(res, conta)) return res.status(403).json({ error: 'Esta conversa é do WhatsApp de outro vendedor.' });
       const [ult] = await pool.query<any[]>(
         `SELECT ${PESSOA_RECENTE('w.')} AS pessoa_id, ${CONTATO_RECENTE('w.')} AS contato_id, ${NOME_CONTATO('w')} AS nome_contato
            FROM crm_whatsapp_mensagens w WHERE w.empresa_id = ? AND w.telefone = ?
@@ -706,7 +726,7 @@ export function createConversasRouter(): Router {
       await pool.query("UPDATE crm_whatsapp_mensagens SET vista = 1 WHERE empresa_id = ? AND telefone = ? AND direcao = 'recebida' AND vista = 0", [emp, telefone]);
       const [mensagens] = await pool.query<any[]>(
         `SELECT * FROM (
-           SELECT w.id, w.direcao, w.tipo, w.texto, w.arquivo_nome, w.situacao, u.nome AS usuario_nome, w.resposta_de,
+           SELECT w.id, w.direcao, w.tipo, w.texto, w.arquivo_nome, w.situacao, w.conta, u.nome AS usuario_nome, w.resposta_de,
                   rq.direcao AS resposta_direcao, rq.tipo AS resposta_tipo, rq.texto AS resposta_texto, rq.arquivo_nome AS resposta_arquivo,
                   rq.privado_departamento_id AS resposta_privado_id,
                   w.privado_departamento_id, dp.nome AS privado_departamento,
@@ -730,8 +750,8 @@ export function createConversasRouter(): Router {
         : [[]];
       // Situação do atendimento: com o bot (ou jornada), aguardando alguém atender ou em atendimento
       const chatbot: any = await lerConfig(String(emp), 'whatsapp', 'chatbot');
-      const conta = await contaDaConversa(emp, telefone);
       const comBot = jornadaAtende(await lerJornadaConfig(emp, conta), telefone);
+      const numeros = await numerosWhatsApp(emp);
       const atendimento = await atendimentoAtual(emp, telefone, minutosDevolver(chatbot));
       const [cv] = await pool.query<any[]>(
         `SELECT d.nome AS departamento, c.atendente_id, u.nome AS atendente_nome, DATE_FORMAT(c.atendido_em, '%Y-%m-%d %H:%i:%s') AS atendido_em,
@@ -756,12 +776,14 @@ export function createConversasRouter(): Router {
         atendido_em: c.atendido_em ?? null,
         aguardando_desde: c.aguardando_desde ?? null,
         eu_atendo: Boolean(c.atendente_id) && Number(c.atendente_id) === Number(res.locals.usuarioId),
-        sou_admin: res.locals.usuario?.tipo === 'admin',
+        sou_admin: ehAdmin(res.locals.usuario),
         com_bot: comBot,
         /** Número por onde o cliente escreveu por último: a tela já vem com ele escolhido para responder */
         conta,
-        /** Há WhatsApp das campanhas configurado: a tela mostra a escolha do número */
-        tem_campanhas: Boolean(((await lerConfig(String(emp), 'whatsapp', 'campanhas')) as any)?.provedor),
+        /** Números por onde este usuário pode enviar (o do vendedor, só ele e os gestores): com mais de um, a tela mostra a escolha */
+        numeros: numeros.filter((n) => podeUsarConta(res, n.conta)).map(({ conta, nome }) => ({ conta, nome })),
+        /** Nome de cada número, para as mensagens que passaram por um número diferente */
+        nomes_contas: Object.fromEntries(numeros.map((n) => [n.conta, n.nome])),
         encerravel: Boolean(Number(c.encerravel)),
         departamento: c.departamento ?? null, bot_nome: chatbot?.nome || null, nome_contato: ult[0]?.nome_contato ?? null, mensagens: mensagens.map(({ resposta_de, resposta_direcao, resposta_tipo, resposta_texto, resposta_arquivo, resposta_privado_id, ...m }) =>
           mascararPrivada(res, {
@@ -821,8 +843,10 @@ export function createConversasRouter(): Router {
       const assinatura = String(res.locals.usuario?.nome ?? '').trim() || undefined;
       // Responder: a mensagem escolhida aparece citada no WhatsApp do cliente
       const citacao = await citacaoDa(emp, telefone, req.body?.resposta_de);
-      // Número escolhido na tela (padrão: por onde o cliente escreveu por último)
-      const conta = req.body?.conta ? contaWhats(req.body.conta) : await contaDaConversa(emp, telefone);
+      // Número escolhido na tela (padrão: por onde o cliente escreveu por último). O de vendedor, só ele e os gestores
+      const daConversa = await contaDaConversa(emp, telefone);
+      const conta = req.body?.conta ? contaWhats(req.body.conta) : daConversa;
+      if (!podeUsarConta(res, daConversa) || !podeUsarConta(res, conta)) return res.status(403).json({ error: 'Esse é o WhatsApp de outro vendedor.' });
       const numero = arquivo
         ? await enviarMidiaWhatsApp(emp, telefone, arquivo, reg, assinatura, citacao, conta)
         : await enviarWhatsApp(emp, telefone, texto, reg, assinatura, citacao, conta);

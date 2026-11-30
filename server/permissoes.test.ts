@@ -29,6 +29,10 @@ assert.ok(podeAcessar({ tipo: 'admin' }, 'usuarios'));
 // Configurações: só administrador, mesmo sem permissões gravadas
 assert.ok(!podeAcessar({ tipo: 'client', permissoes: null }, 'configuracoes'));
 assert.ok(podeAcessar({ tipo: 'admin', permissoes: [] }, 'configuracoes'));
+// Super: tudo o que o administrador acessa
+assert.ok(podeAcessar({ tipo: 'super', permissoes: [] }, 'configuracoes'));
+assert.ok(podeAcessar({ tipo: 'super', permissoes: [] }, 'usuarios'));
+assert.ok(podeAcessar({ tipo: 'super', permissoes: [] }, 'conversas'));
 assert.ok(!podeAcessar(null, 'kanban'));
 
 console.log('permissoes: ok');

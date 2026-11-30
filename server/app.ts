@@ -30,7 +30,7 @@ import { createAgendaGoogleRouter, createRetornoAgendaGoogleRouter, sincronizarA
 import { createLeadsRouter } from './leads.js';
 import { createProspeccaoRouter } from './prospeccao.js';
 import { waitUntil } from '@vercel/functions';
-import { lerPermissoes, prepararPermissoes } from './permissoes.js';
+import { ehAdmin, lerPermissoes, prepararPermissoes } from './permissoes.js';
 import { PERFIS } from './schema.js';
 
 // ==========================================================
@@ -93,7 +93,7 @@ const usuarioPublico = (u: any) => ({
  */
 const SQL_USUARIO_EMPRESA = `
   SELECT u.id, u.login, COALESCE(NULLIF(u.nome, ''), u.login) AS nome, u.email, u.senha_hash, u.cargo,
-         COALESCE(cu.tipo, IF(u.nivel IN ('super', 'admin'), 'admin', 'client')) AS tipo, cu.permissoes, cu.departamento_id,
+         COALESCE(cu.tipo, CASE u.nivel WHEN 'super' THEN 'super' WHEN 'admin' THEN 'admin' ELSE 'client' END) AS tipo, cu.permissoes, cu.departamento_id,
          e.id AS empresa_id, COALESCE(NULLIF(e.nome_fantasia, ''), e.razao_social) AS empresa_nome
     FROM sys_usuarios u
     JOIN sys_empresas e ON e.id = ? AND ${FILIAL_LIBERADA}
@@ -372,12 +372,12 @@ export function createApp() {
   // Permissões de acesso de um usuário (Usuários › Permissões): só administradores
   app.put('/api/usuarios/:id/permissoes', async (req: Request, res: Response) => {
     try {
-      if (res.locals.usuario?.tipo !== 'admin') return res.status(403).json({ error: 'Somente administradores alteram permissões.' });
+      if (!ehAdmin(res.locals.usuario)) return res.status(403).json({ error: 'Somente administradores alteram permissões.' });
       const permissoes = prepararPermissoes(req.body?.permissoes ?? null);
       // Só usuário com acesso a esta filial; o perfil do CRM na filial é criado se ainda não existir
       const [r] = await pool.query<any>(
         `INSERT INTO crm_usuarios (usuario_id, empresa_id, tipo, permissoes)
-         SELECT u.id, e.id, IF(u.nivel IN ('super', 'admin'), 'admin', 'client'), ?
+         SELECT u.id, e.id, CASE u.nivel WHEN 'super' THEN 'super' WHEN 'admin' THEN 'admin' ELSE 'client' END, ?
            FROM sys_usuarios u JOIN sys_empresas e ON e.id = ? AND ${FILIAL_LIBERADA}
           WHERE u.id = ?
          ON DUPLICATE KEY UPDATE permissoes = VALUES(permissoes)`,
@@ -429,7 +429,7 @@ export function createApp() {
 
   // Cadastro de usuários: só administradores (um vendedor não pode se promover)
   app.use('/api/crud/usuarios', (_req: Request, res: Response, next: NextFunction) => {
-    if (res.locals.usuario.tipo !== 'admin') return res.status(403).json({ error: 'Somente administradores gerenciam usuários.' });
+    if (!ehAdmin(res.locals.usuario)) return res.status(403).json({ error: 'Somente administradores gerenciam usuários.' });
     next();
   });
 

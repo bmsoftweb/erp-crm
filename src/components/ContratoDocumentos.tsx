@@ -24,6 +24,7 @@ import {
 import { INPUT_CLASS, LABEL_CLASS, FIELD_CLASS, HINT_CLASS } from '../utils/formStyles';
 import { formatDateTimeBR } from '../utils/formatters';
 import { lerSessao } from '../utils/session';
+import { ehAdmin } from '../utils/menu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { AvisoErro } from './AvisoErro';
 
@@ -114,7 +115,7 @@ const JanelaDocumentos: React.FC<{ registro: RegistroCrud; onFechar: (alterou: b
   const [modeloId, setModeloId] = useState('');
   const [trava, setTrava] = useState<TravaContrato | null>(null);
   const [liberando, setLiberando] = useState<{ motivo: string } | null>(null);
-  const admin = lerSessao()?.usuario?.tipo === 'admin';
+  const admin = ehAdmin(lerSessao()?.usuario);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const inputArquivo = useRef<HTMLInputElement>(null);
   const [excluindo, setExcluindo] = useState<DocumentoContrato | null>(null);

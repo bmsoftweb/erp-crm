@@ -4,7 +4,7 @@ import { Router, Request, Response } from 'express';
 import { pool } from './db.js';
 import { lerConfig, somenteAdmin } from './config.js';
 import { cifrar, decifrar } from './segredo.js';
-import { chaveTelefone, CONTATO_RECENTE, contaDaConversa, donoDoTelefone, PESSOA_RECENTE, enviarReservada, midiaDaMensagem, mostrarDigitando, reservarEnvio, type ArquivoEnvio, type ContaWhats, type MensagemNova } from './whatsapp.js';
+import { chaveTelefone, CONTATO_RECENTE, contaDaConversa, donoDoTelefone, PESSOA_RECENTE, enviarReservada, midiaDaMensagem, mostrarDigitando, reservarEnvio, vendedorDaConta, type ArquivoEnvio, type ContaWhats, type MensagemNova } from './whatsapp.js';
 import { campanhaDaConversa, contextoDeCampanha } from './campanhas.js';
 import {
   avisarDepartamento,
@@ -390,8 +390,9 @@ export function jornadaPublica(cfg: Jornada | null): Jornada {
 
 /** A Automação de cada número: a do atendimento (jornada) e a de quem responde no WhatsApp das campanhas */
 const chaveJornada = (conta: ContaWhats) => (conta === 'campanhas' ? 'jornada_campanhas' : 'jornada');
+/** Os números dos vendedores não têm Automação: quem atende é o vendedor */
 const lerJornada = async (empresaId: string | number, conta: ContaWhats = 'provedor'): Promise<Jornada | null> =>
-  lerConfig(String(empresaId), 'whatsapp', chaveJornada(conta));
+  vendedorDaConta(conta) ? null : lerConfig(String(empresaId), 'whatsapp', chaveJornada(conta));
 
 export const lerJornadaConfig = lerJornada;
 
@@ -411,7 +412,9 @@ export const jornadaAtende = (j: Jornada | null, telefone: string): boolean => B
  * e o cliente respondeu atrasado (até 24 h): continua na das campanhas, recomeçando dela. Fora isso, a do atendimento.
  */
 export async function contaDaJornada(empresaId: number, telefone: string): Promise<ContaWhats> {
-  if ((await contaDaConversa(empresaId, telefone)) !== 'campanhas') return 'provedor';
+  const daConversa = await contaDaConversa(empresaId, telefone);
+  if (vendedorDaConta(daConversa)) return daConversa; // sem Automação (lerJornada)
+  if (daConversa !== 'campanhas') return 'provedor';
   const [c] = await pool.query<any[]>('SELECT no_atual, variaveis FROM crm_whatsapp_conversas WHERE empresa_id = ? AND telefone = ?', [empresaId, telefone]);
   if (c[0]?.no_atual && c[0].no_atual !== FIM) {
     let vars: any = {};

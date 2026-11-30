@@ -125,13 +125,18 @@ export function gruposDoMenu(resources: ResourceDef[]): { titulo: string; itens:
   return grupos.filter((g) => g.itens.length);
 }
 
+/** Administrador ou Super (mesma regra em server/permissoes.ts) */
+export function ehAdmin(usuario: { tipo?: string } | null | undefined): boolean {
+  return usuario?.tipo === 'admin' || usuario?.tipo === 'super';
+}
+
 /** Importação de dados (do BM e de arquivo): só gerente e administrador (mesma regra em server/permissoes.ts) */
-export const podeImportar = (usuario: Usuario | null): boolean => usuario?.tipo === 'admin' || usuario?.tipo === 'gerente';
+export const podeImportar = (usuario: Usuario | null): boolean => ehAdmin(usuario) || usuario?.tipo === 'gerente';
 
 /** O usuário acessa a opção: administrador acessa tudo; sem permissões gravadas, também */
 export function podeAcessar(usuario: Usuario | null, id: string): boolean {
   if (!usuario) return false;
-  if (SO_ADMIN.includes(id)) return usuario.tipo === 'admin';
-  if (usuario.tipo === 'admin' || !Array.isArray(usuario.permissoes)) return true;
+  if (SO_ADMIN.includes(id)) return ehAdmin(usuario);
+  if (ehAdmin(usuario) || !Array.isArray(usuario.permissoes)) return true;
   return usuario.permissoes.includes(id);
 }

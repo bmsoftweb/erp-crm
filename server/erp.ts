@@ -59,7 +59,7 @@ export const USUARIOS = `(SELECT u.id, u.login, COALESCE(NULLIF(u.nome, ''), u.l
 
 /** Usuário em cada filial liberada para ele, com o perfil do CRM (crm_usuarios); filtrar sempre por empresa_id */
 export const USUARIOS_FILIAL = `(SELECT u.id, u.login, COALESCE(NULLIF(u.nome, ''), u.login) AS nome, u.sigla, u.email, u.telefone, u.cargo, u.ativo,
-        e.id AS empresa_id, COALESCE(cu.tipo, IF(u.nivel IN ('super', 'admin'), 'admin', 'client')) AS tipo,
+        e.id AS empresa_id, COALESCE(cu.tipo, CASE u.nivel WHEN 'super' THEN 'super' WHEN 'admin' THEN 'admin' ELSE 'client' END) AS tipo,
         cu.departamento_id, cu.permissoes, COALESCE(cu.revezamento, 0) AS revezamento
    FROM sys_usuarios u
    JOIN sys_empresas e ON ${FILIAL_LIBERADA}

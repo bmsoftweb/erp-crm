@@ -4,7 +4,7 @@ import { pool } from './db.js';
 import { lerConfig } from './config.js';
 import { cifrar, decifrar, textoConfig } from './segredo.js';
 import { notificar } from './notificacoes.js';
-import { CONTATOS, DO_GRUPO, PESSOAS, PESSOA_DO_GRUPO } from './erp.js';
+import { CONTATOS, DO_GRUPO, PESSOAS, PESSOA_DO_GRUPO, USUARIOS } from './erp.js';
 
 /**
  * WhatsApp pela Z-API ou pela Evolution API.
@@ -25,11 +25,22 @@ import { CONTATOS, DO_GRUPO, PESSOAS, PESSOA_DO_GRUPO } from './erp.js';
  * saem pelo número padrão. A conversa lembra por qual número entrou (whatsapp_conversas.conta): as
  * respostas (tela, bot, automação) saem por ele, e quem responde no número das campanhas é atendido
  * pela Automação das campanhas.
+ *
+ * WhatsApp dos vendedores (chave "vendedor_<id do usuário>", mesma estrutura): o número de cada vendedor, que
+ * continua usando o WhatsApp no celular. As conversas desses números entram na tela de Conversas já em atendimento
+ * com o vendedor (sem Automação nem bot), e só ele e os gestores as veem. O que ele manda pelo celular também entra.
  */
 
-/** Conta do WhatsApp: a padrão (atendimento, propostas...) ou a das campanhas */
-export type ContaWhats = 'provedor' | 'campanhas';
-export const contaWhats = (v: unknown): ContaWhats => (v === 'campanhas' ? 'campanhas' : 'provedor');
+/** Conta do WhatsApp: a padrão (atendimento, propostas...), a das campanhas ou a de um vendedor */
+export type ContaWhats = 'provedor' | 'campanhas' | `vendedor_${number}`;
+export const contaWhats = (v: unknown): ContaWhats =>
+  v === 'campanhas' ? 'campanhas' : /^vendedor_[1-9]\d{0,18}$/.test(String(v)) ? (String(v) as ContaWhats) : 'provedor';
+/** Usuário dono do número (conta de vendedor); null nas outras */
+export const vendedorDaConta = (c: unknown): number | null => (/^vendedor_[1-9]\d{0,18}$/.test(String(c)) ? Number(String(c).slice(9)) : null);
+/** Linhas de crm_config que são números de WhatsApp (o padrão, o das campanhas e os dos vendedores) */
+export const SQL_CONTAS = "(chave IN ('provedor', 'campanhas') OR chave LIKE 'vendedor\\_%')";
+/** Vê as conversas dos números de todos os vendedores (os demais, só as do próprio número) */
+export const gestorWhats = (tipo: unknown) => ['super', 'admin', 'gerente', 'supervisor'].includes(String(tipo));
 
 /**
  * Falha do provedor (fora do ar, chave errada, número desconectado, sem configuração): o
@@ -64,6 +75,8 @@ interface Credenciais {
   token: string;
   clientToken: string;
   intervalo: number;
+  /** Conta que de fato envia (sem a configuração dela, a padrão) */
+  conta: ContaWhats;
 }
 
 const ONDE = 'Configurações › WhatsApp';
@@ -110,21 +123,19 @@ const idInstancia = (c: { provedor: string; url?: string; instancia: string }) =
  */
 export async function conferirInstanciaUnica(empresaId: string, cfg: ConfigWhats | null, conta: ContaWhats = 'provedor') {
   if (!cfg?.provedor) return;
-  // A outra conta da própria empresa também: o número das campanhas tem de ser outro
-  const outraConta = conta === 'provedor' ? 'campanhas' : 'provedor';
-  const [propria] = await pool.query<any[]>("SELECT valor FROM crm_config WHERE grupo = 'whatsapp' AND chave = ? AND empresa_id = ?", [outraConta, empresaId]);
-  try {
-    const p = propria[0] ? JSON.parse(propria[0].valor) : null;
-    if (p?.provedor && idInstancia(p) === idInstancia(cfg)) {
-      throw new Error('WhatsApp: a instância das campanhas precisa ser outra, diferente da padrão (outro número).');
+  // As outras contas da própria empresa também: cada número (padrão, campanhas, vendedores) tem a sua instância
+  const [propria] = await pool.query<any[]>(`SELECT valor FROM crm_config WHERE grupo = 'whatsapp' AND ${SQL_CONTAS} AND chave <> ? AND empresa_id = ?`, [conta, empresaId]);
+  for (const r of propria) {
+    try {
+      const p = JSON.parse(r.valor);
+      if (p?.provedor && idInstancia(p) === idInstancia(cfg)) {
+        throw new Error('WhatsApp: esta instância já é de outro número da empresa (o padrão, o das campanhas ou o de um vendedor). Cada número precisa da sua.');
+      }
+    } catch (e: any) {
+      if (e?.message?.startsWith('WhatsApp:')) throw e;
     }
-  } catch (e: any) {
-    if (e?.message?.startsWith('WhatsApp:')) throw e;
   }
-  const [rows] = await pool.query<any[]>(
-    "SELECT valor FROM crm_config WHERE grupo = 'whatsapp' AND chave IN ('provedor', 'campanhas') AND empresa_id <> ?",
-    [empresaId],
-  );
+  const [rows] = await pool.query<any[]>(`SELECT valor FROM crm_config WHERE grupo = 'whatsapp' AND ${SQL_CONTAS} AND empresa_id <> ?`, [empresaId]);
   const minha = idInstancia(cfg);
   for (const r of rows) {
     let outra: ConfigWhats | null = null;
@@ -153,32 +164,29 @@ export function configWhatsPublica(cfg: ConfigWhats | null) {
 async function credenciais(empresaId: string | number, conta: ContaWhats = 'provedor'): Promise<Credenciais> {
   const cfg: ConfigWhats | null = await lerConfig(String(empresaId), 'whatsapp', conta);
   const falta = (o: string) => {
-    throw new ErroProvedor(`WhatsApp${conta === 'campanhas' ? ' das campanhas' : ''}: ${o} não configurado. Preencha ${ONDE}.`);
+    throw new ErroProvedor(`WhatsApp${conta === 'campanhas' ? ' das campanhas' : vendedorDaConta(conta) ? ' do vendedor' : ''}: ${o} não configurado. Preencha ${ONDE}.`);
   };
-  if (!cfg?.provedor && conta === 'campanhas') return falta('provedor');
+  if (!cfg?.provedor && conta !== 'provedor') return falta('provedor');
   if (cfg?.provedor) {
     const token = cfg.token_cifrado ? decifrar(cfg.token_cifrado, ONDE) : falta(cfg.provedor === 'zapi' ? 'token da instância' : 'apikey');
     const clientToken = cfg.provedor === 'zapi' ? (cfg.client_token_cifrado ? decifrar(cfg.client_token_cifrado, ONDE) : falta('token de segurança')) : '';
-    return { provedor: cfg.provedor, url: cfg.url || '', instancia: cfg.instancia, token, clientToken, intervalo: cfg.intervalo };
+    return { provedor: cfg.provedor, url: cfg.url || '', instancia: cfg.instancia, token, clientToken, intervalo: cfg.intervalo, conta };
   }
   const env = (nome: string) => process.env[nome] || falta(`${nome} (.env)`);
   const provedor = process.env.WHATSAPP_PROVEDOR;
   const segundos = Number(process.env.WHATSAPP_INTERVALO_SEGUNDOS ?? 5);
   const intervalo = Number.isFinite(segundos) ? segundos : 5;
   if (provedor === 'zapi') {
-    return { provedor, url: '', instancia: env('ZAPI_INSTANCIA'), token: env('ZAPI_TOKEN'), clientToken: env('ZAPI_CLIENT_TOKEN'), intervalo };
+    return { provedor, url: '', instancia: env('ZAPI_INSTANCIA'), token: env('ZAPI_TOKEN'), clientToken: env('ZAPI_CLIENT_TOKEN'), intervalo, conta: 'provedor' };
   }
   if (provedor === 'evolution') {
-    return { provedor, url: env('EVOLUTION_URL').replace(/\/+$/, ''), instancia: env('EVOLUTION_INSTANCIA'), token: env('EVOLUTION_APIKEY'), clientToken: '', intervalo };
+    return { provedor, url: env('EVOLUTION_URL').replace(/\/+$/, ''), instancia: env('EVOLUTION_INSTANCIA'), token: env('EVOLUTION_APIKEY'), clientToken: '', intervalo, conta: 'provedor' };
   }
   return falta('provedor');
 }
 
 /** Envio das campanhas: o WhatsApp das campanhas, ou o padrão quando ele não foi configurado */
-async function credenciaisDeCampanha(empresaId: string | number): Promise<Credenciais> {
-  const cfg: ConfigWhats | null = await lerConfig(String(empresaId), 'whatsapp', 'campanhas');
-  return credenciais(empresaId, cfg?.provedor ? 'campanhas' : 'provedor');
-}
+const credenciaisDeCampanha = (empresaId: string | number): Promise<Credenciais> => credenciaisDaConta(empresaId, 'campanhas');
 
 /** Por qual número a conversa entrou (a última mensagem recebida); sem registro, o padrão */
 export async function contaDaConversa(empresaId: string | number, telefone: string): Promise<ContaWhats> {
@@ -191,8 +199,12 @@ export async function contaDaConversa(empresaId: string | number, telefone: stri
  * só quem pede: a tela (o técnico escolhe), as Automações, a pesquisa e a inatividade (seguem a conversa) e o Bot das
  * pesquisas de satisfação (o número escolhido na pesquisa; server/atividadeBot.ts). Chamados, automáticas e avisos saem sempre pelo principal.
  */
-const credenciaisDaConta = (empresaId: string | number, conta: ContaWhats = 'provedor'): Promise<Credenciais> =>
-  conta === 'campanhas' ? credenciaisDeCampanha(empresaId) : credenciais(empresaId);
+async function credenciaisDaConta(empresaId: string | number, conta: ContaWhats = 'provedor'): Promise<Credenciais> {
+  if (conta === 'provedor') return credenciais(empresaId);
+  // Número das campanhas ou do vendedor que não existe (mais): sai pelo padrão
+  const cfg: ConfigWhats | null = await lerConfig(String(empresaId), 'whatsapp', conta);
+  return credenciais(empresaId, cfg?.provedor ? conta : 'provedor');
+}
 
 /** Instância do número da conversa (por onde o cliente escreveu por último) */
 async function credenciaisPara(empresaId: string | number, telefone: string): Promise<Credenciais> {
@@ -200,16 +212,60 @@ async function credenciaisPara(empresaId: string | number, telefone: string): Pr
 }
 
 /**
+ * Instância por onde a mensagem passou (gravada nela); sem isso (mensagens antigas), a informada e, por último, a do
+ * número da conversa. Apagar e baixar arquivo só funcionam na instância que enviou ou recebeu
+ */
+async function credenciaisDaMensagem(empresaId: string | number, waId: string, conta?: ContaWhats, telefone?: string): Promise<Credenciais> {
+  const [r] = await pool.query<any[]>('SELECT conta FROM crm_whatsapp_mensagens WHERE empresa_id = ? AND wa_id = ? LIMIT 1', [empresaId, waId]);
+  if (r[0]?.conta) return credenciaisDaConta(empresaId, contaWhats(r[0].conta));
+  if (conta) return credenciaisDaConta(empresaId, conta);
+  return telefone ? credenciaisPara(empresaId, telefone) : credenciais(empresaId);
+}
+
+/**
  * Mensagem recebida: a conversa passa a ser do número por onde chegou. Trocar de número recomeça a
- * automação (cada número tem a sua); a situação do atendimento (bot, humano, atendente) fica
+ * automação (cada número tem a sua); a situação do atendimento (bot, humano, atendente) fica.
+ * Número de vendedor: a conversa fica em atendimento com ele (atendido_em muda só quando troca o atendente)
  */
 async function marcarConta(empresaId: string | number, telefone: string, conta: ContaWhats) {
+  const vendedor = vendedorDaConta(conta);
   await pool.query(
-    `INSERT INTO crm_whatsapp_conversas (empresa_id, telefone, conta) VALUES (?, ?, ?)
-     ON DUPLICATE KEY UPDATE no_atual = IF(conta <> VALUES(conta), NULL, no_atual), retomar_em = IF(conta <> VALUES(conta), NULL, retomar_em),
-       conta = VALUES(conta)`,
-    [empresaId, telefone, conta],
+    vendedor
+      ? `INSERT INTO crm_whatsapp_conversas (empresa_id, telefone, conta, atendimento, atendente_id, atendido_em, humano_desde) VALUES (?, ?, ?, 'humano', ?, NOW(), NOW())
+         ON DUPLICATE KEY UPDATE no_atual = IF(conta <> VALUES(conta), NULL, no_atual), retomar_em = IF(conta <> VALUES(conta), NULL, retomar_em),
+           atendido_em = IF(atendente_id <=> VALUES(atendente_id), atendido_em, NOW()), atendente_id = VALUES(atendente_id),
+           atendimento = 'humano', humano_desde = COALESCE(humano_desde, NOW()), conta = VALUES(conta)`
+      : `INSERT INTO crm_whatsapp_conversas (empresa_id, telefone, conta) VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE no_atual = IF(conta <> VALUES(conta), NULL, no_atual), retomar_em = IF(conta <> VALUES(conta), NULL, retomar_em),
+           conta = VALUES(conta)`,
+    vendedor ? [empresaId, telefone, conta, vendedor] : [empresaId, telefone, conta],
   );
+}
+
+/**
+ * Números de WhatsApp da empresa, para a tela: o principal (sempre), o das campanhas e os dos vendedores
+ * configurados, com o nome que aparece nas conversas
+ */
+export async function numerosWhatsApp(empresaId: string | number): Promise<{ conta: ContaWhats; nome: string; usuario_id: number | null }[]> {
+  const [rows] = await pool.query<any[]>(
+    `SELECT c.chave, c.valor, u.nome FROM crm_config c LEFT JOIN ${USUARIOS} u ON CONCAT('vendedor_', u.id) = c.chave
+      WHERE c.empresa_id = ? AND c.grupo = 'whatsapp' AND ${SQL_CONTAS.replace(/chave/g, 'c.chave')}`,
+    [empresaId],
+  );
+  const lista: { conta: ContaWhats; nome: string; usuario_id: number | null }[] = [{ conta: 'provedor', nome: 'WhatsApp principal', usuario_id: null }];
+  const vendedores: typeof lista = [];
+  for (const r of rows) {
+    let cfg: ConfigWhats | null = null;
+    try {
+      cfg = JSON.parse(r.valor);
+    } catch {
+      continue;
+    }
+    if (!cfg?.provedor || r.chave === 'provedor') continue;
+    if (r.chave === 'campanhas') lista.push({ conta: 'campanhas', nome: 'WhatsApp das campanhas', usuario_id: null });
+    else if (vendedorDaConta(r.chave)) vendedores.push({ conta: contaWhats(r.chave), nome: `WhatsApp de ${r.nome ?? `usuário ${vendedorDaConta(r.chave)}`}`, usuario_id: vendedorDaConta(r.chave) });
+  }
+  return [...lista, ...vendedores.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))];
 }
 
 /** Só dígitos, com o DDI 55 quando vier só DDD + número */
@@ -256,7 +312,7 @@ async function enviar(c: Credenciais, zapi: { rota: string; corpo: unknown }, ev
 
 /** Apaga para todos uma mensagem enviada por nós: no WhatsApp do cliente fica "Mensagem apagada" */
 export async function apagarParaTodos(empresaId: string | number, telefone: string, waId: string): Promise<void> {
-  const c = await credenciaisPara(empresaId, telefone);
+  const c = await credenciaisDaMensagem(empresaId, waId, undefined, telefone);
   const { url, headers } = endereco(c, {
     zapi: `messages?messageId=${encodeURIComponent(waId)}&phone=${telefone}&owner=true`,
     evolution: 'chat/deleteMessageForEveryone',
@@ -326,8 +382,9 @@ export async function enviarWhatsApp(
   citacao?: Citacao | null,
   conta: ContaWhats = 'provedor',
 ): Promise<string> {
-  const resposta = await textoPara(await credenciaisDaConta(empresaId, conta), telefone, assinado(assinatura, texto), citacao);
-  return registrarEnviada(empresaId, telefone, resposta, { ...reg, tipo: 'texto', texto, resposta_de: citacao?.id ?? null });
+  const c = await credenciaisDaConta(empresaId, conta);
+  const resposta = await textoPara(c, telefone, assinado(assinatura, texto), citacao);
+  return registrarEnviada(empresaId, telefone, resposta, { ...reg, tipo: 'texto', texto, resposta_de: citacao?.id ?? null, conta: c.conta });
 }
 
 /** Mensagem de campanha (envio manual de um disparo): pelo WhatsApp das campanhas, ou o padrão sem ele */
@@ -351,7 +408,7 @@ const LEGENDA_MAX = 1000;
 async function mandarCampanha(c: Credenciais, empresaId: string | number, telefone: string, texto: string, imagem: string | null | undefined, reg: Registro) {
   // Imagem sem legenda: texto vazio no registro (a mensagem de texto vem logo depois)
   const registrar = (resposta: any, extra: { tipo: string; texto: string | null }) =>
-    registrarEnviada(empresaId, telefone, resposta, { ...reg, tipo: extra.tipo, texto: extra.texto ?? '' }).catch((err) =>
+    registrarEnviada(empresaId, telefone, resposta, { ...reg, tipo: extra.tipo, texto: extra.texto ?? '', conta: c.conta }).catch((err) =>
       console.error(`WhatsApp: mensagem de campanha enviada, mas não registrada: ${err.message}`),
     );
   const img = imagemDaCampanha(imagem);
@@ -374,12 +431,13 @@ export async function enviarPdfWhatsApp(
   reg: Registro = {},
 ): Promise<void> {
   const base64 = pdf.toString('base64');
+  const c = await credenciais(empresaId);
   const resposta = await enviar(
-    await credenciais(empresaId),
+    c,
     { rota: 'send-document/pdf', corpo: { phone: telefone, document: `data:application/pdf;base64,${base64}`, fileName: nomeArquivo, caption: legenda } },
     { rota: 'sendMedia', corpo: { number: telefone, mediatype: 'document', mimetype: 'application/pdf', media: base64, fileName: nomeArquivo, caption: legenda } },
   );
-  await registrarEnviada(empresaId, telefone, resposta, { ...reg, tipo: 'documento', texto: legenda || null, arquivo_nome: nomeArquivo });
+  await registrarEnviada(empresaId, telefone, resposta, { ...reg, tipo: 'documento', texto: legenda || null, arquivo_nome: nomeArquivo, conta: c.conta });
 }
 
 /** Arquivo enviado pela tela de conversas (base64 sem o prefixo data:) */
@@ -405,9 +463,11 @@ export async function enviarMidiaWhatsApp(
   conta: ContaWhats = 'provedor',
 ): Promise<string> {
   const legenda = a.legenda ? assinado(assinatura, a.legenda) : a.legenda;
-  const resposta = await midiaPara(await credenciaisDaConta(empresaId, conta), telefone, { ...a, legenda }, citacao);
+  const c = await credenciaisDaConta(empresaId, conta);
+  const resposta = await midiaPara(c, telefone, { ...a, legenda }, citacao);
   return registrarEnviada(empresaId, telefone, resposta, {
     ...reg,
+    conta: c.conta,
     resposta_de: citacao?.id ?? null,
     tipo: a.tipo,
     texto: a.legenda,
@@ -488,8 +548,10 @@ export async function enviarReservada(
   conta: ContaWhats = 'provedor',
 ): Promise<void> {
   let resposta: any;
+  let enviouPor: ContaWhats = conta;
   try {
     const c = await credenciaisDaConta(empresaId, conta);
+    enviouPor = c.conta;
     resposta = midia
       ? await midiaPara(c, telefone, midia.legenda ? { ...midia, legenda: assinado(assinatura, midia.legenda) } : midia)
       : await textoPara(c, telefone, assinado(assinatura, texto));
@@ -509,7 +571,7 @@ export async function enviarReservada(
     const numero = typeof jid === 'string' && jid.endsWith('@s.whatsapp.net') ? digitosDoJid(jid) : telefone;
     // O aviso do webhook pode ter gravado a mesma mensagem antes: fica a reserva, que tem a origem
     if (waId) await pool.query('DELETE FROM crm_whatsapp_mensagens WHERE empresa_id = ? AND wa_id = ? AND id <> ?', [empresaId, waId, id]);
-    await pool.query("UPDATE crm_whatsapp_mensagens SET texto = ?, wa_id = ?, telefone = ?, situacao = 'enviada' WHERE id = ?", [texto, waId, numero, id]);
+    await pool.query("UPDATE crm_whatsapp_mensagens SET texto = ?, wa_id = ?, telefone = ?, conta = ?, situacao = 'enviada' WHERE id = ?", [texto, waId, numero, enviouPor, id]);
   } catch (err: any) {
     console.error(`WhatsApp: mensagem automática ${origem} enviada, mas não registrada: ${err.message}`);
   }
@@ -654,7 +716,7 @@ async function registrarEnviada(
   empresaId: string | number,
   telefone: string,
   resposta: any,
-  m: Registro & { tipo: string; texto: string | null; arquivo_nome?: string },
+  m: Registro & { tipo: string; texto: string | null; arquivo_nome?: string; conta: ContaWhats },
 ): Promise<string> {
   const jid = resposta?.key?.remoteJid;
   const numero = typeof jid === 'string' && jid.endsWith('@s.whatsapp.net') ? digitosDoJid(jid) : telefone;
@@ -668,9 +730,9 @@ async function registrarEnviada(
         : await donoDoTelefone(empresaId, numero);
     await pool.query(
       `INSERT INTO crm_whatsapp_mensagens
-         (empresa_id, pessoa_id, contato_id, lead_id, telefone, direcao, tipo, texto, arquivo_nome, wa_id, resposta_de, situacao, disparo_id, usuario_id, privado_departamento_id, vista, data_hora)
-       VALUES (?, ?, ?, ?, ?, 'enviada', ?, ?, ?, ?, ?, 'enviada', ?, ?, ?, 1, NOW())
-       ON DUPLICATE KEY UPDATE pessoa_id = COALESCE(pessoa_id, VALUES(pessoa_id)), contato_id = COALESCE(contato_id, VALUES(contato_id)),
+         (empresa_id, pessoa_id, contato_id, lead_id, telefone, conta, direcao, tipo, texto, arquivo_nome, wa_id, resposta_de, situacao, disparo_id, usuario_id, privado_departamento_id, vista, data_hora)
+       VALUES (?, ?, ?, ?, ?, ?, 'enviada', ?, ?, ?, ?, ?, 'enviada', ?, ?, ?, 1, NOW())
+       ON DUPLICATE KEY UPDATE pessoa_id = COALESCE(pessoa_id, VALUES(pessoa_id)), contato_id = COALESCE(contato_id, VALUES(contato_id)), conta = VALUES(conta),
          lead_id = IF(COALESCE(pessoa_id, VALUES(pessoa_id)) IS NULL, COALESCE(lead_id, VALUES(lead_id)), NULL),
          disparo_id = COALESCE(disparo_id, VALUES(disparo_id)), usuario_id = COALESCE(usuario_id, VALUES(usuario_id)),
          arquivo_nome = COALESCE(arquivo_nome, VALUES(arquivo_nome)), texto = COALESCE(VALUES(texto), texto),
@@ -681,6 +743,7 @@ async function registrarEnviada(
         dono.contato_id,
         dono.lead_id ?? null,
         numero,
+        m.conta,
         m.tipo,
         m.texto,
         m.arquivo_nome ?? null,
@@ -787,7 +850,7 @@ async function midiaGuardada(empresaId: string | number, waId: string): Promise<
   }
 }
 
-async function gravarMensagem(empresaId: number, d: any): Promise<MensagemNova | null> {
+async function gravarMensagem(empresaId: number, d: any, conta: ContaWhats): Promise<MensagemNova | null> {
   const key = d?.key ?? {};
   // Com o endereçamento novo (LID), o número vem no remoteJidAlt/senderPn
   const jid = [key.remoteJid, key.remoteJidAlt, key.senderPn].find((j) => typeof j === 'string' && j.endsWith('@s.whatsapp.net'));
@@ -808,9 +871,9 @@ async function gravarMensagem(empresaId: number, d: any): Promise<MensagemNova |
   const citada = citadaDe(d);
   const [q] = citada ? await pool.query<any[]>('SELECT id FROM crm_whatsapp_mensagens WHERE empresa_id = ? AND wa_id = ? LIMIT 1', [empresaId, citada]) : [[]];
   const [r] = await pool.query<any>(
-    `INSERT INTO crm_whatsapp_mensagens (empresa_id, pessoa_id, contato_id, lead_id, telefone, nome_contato, direcao, tipo, texto, arquivo_nome, wa_id, resposta_de, situacao, vista, data_hora)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(FROM_UNIXTIME(?), NOW()))
-     ON DUPLICATE KEY UPDATE pessoa_id = COALESCE(pessoa_id, VALUES(pessoa_id)), contato_id = COALESCE(contato_id, VALUES(contato_id)),
+    `INSERT INTO crm_whatsapp_mensagens (empresa_id, pessoa_id, contato_id, lead_id, telefone, conta, nome_contato, direcao, tipo, texto, arquivo_nome, wa_id, resposta_de, situacao, vista, data_hora)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(FROM_UNIXTIME(?), NOW()))
+     ON DUPLICATE KEY UPDATE pessoa_id = COALESCE(pessoa_id, VALUES(pessoa_id)), contato_id = COALESCE(contato_id, VALUES(contato_id)), conta = COALESCE(conta, VALUES(conta)),
        lead_id = IF(COALESCE(pessoa_id, VALUES(pessoa_id)) IS NULL, COALESCE(lead_id, VALUES(lead_id)), NULL),
        resposta_de = COALESCE(resposta_de, VALUES(resposta_de))`,
     [
@@ -819,6 +882,7 @@ async function gravarMensagem(empresaId: number, d: any): Promise<MensagemNova |
       dono.contato_id,
       dono.lead_id ?? null,
       telefone,
+      conta,
       nomeContato,
       recebida ? 'recebida' : 'enviada',
       c.tipo,
@@ -835,6 +899,8 @@ async function gravarMensagem(empresaId: number, d: any): Promise<MensagemNova |
   if (r.affectedRows > 0 && MIDIAS.includes(c.tipo)) {
     await guardarMidia(empresaId, key, d.message).catch((err) => console.error(`WhatsApp: mídia ${key.id} não guardada: ${err.message}`));
   }
+  // O vendedor escreveu pelo celular: a conversa passa a ser do número dele (as respostas pela tela saem por ele)
+  if (!recebida && r.affectedRows === 1 && vendedorDaConta(conta)) await marcarConta(empresaId, telefone, conta);
   if (!(recebida && r.affectedRows === 1)) return null;
   return { empresaId, telefone, id: r.insertId, ...(c.tipo === 'audio' && { midia: { key, message: d.message } }) };
 }
@@ -870,9 +936,7 @@ async function atualizarSituacao(empresaId: string | number, d: any) {
 /** Empresa dona do token do endereço do webhook */
 async function empresaDoToken(token: string): Promise<{ empresaId: number; cfg: ConfigWhats; conta: ContaWhats } | null> {
   if (!/^[0-9a-f]{48}$/.test(token)) return null;
-  const [rows] = await pool.query<any[]>(
-    "SELECT empresa_id, chave, valor FROM crm_config WHERE grupo = 'whatsapp' AND chave IN ('provedor', 'campanhas') AND empresa_id IS NOT NULL",
-  );
+  const [rows] = await pool.query<any[]>(`SELECT empresa_id, chave, valor FROM crm_config WHERE grupo = 'whatsapp' AND ${SQL_CONTAS} AND empresa_id IS NOT NULL`);
   for (const r of rows) {
     let cfg: ConfigWhats | null = null;
     try {
@@ -900,7 +964,7 @@ export async function receberAvisoEvolution(token: string, corpo: any): Promise<
   const novas: MensagemNova[] = [];
   for (const d of itens) {
     if (evento === 'messages.upsert' || evento === 'send.message') {
-      const nova = await gravarMensagem(dono.empresaId, d);
+      const nova = await gravarMensagem(dono.empresaId, d, dono.conta);
       if (nova) {
         // A conversa segue pelo número por onde a mensagem chegou (o das campanhas tem a sua automação)
         await marcarConta(dono.empresaId, nova.telefone, dono.conta);
@@ -1054,8 +1118,8 @@ export async function conectarWhatsApp(empresaId: string, conta: ContaWhats = 'p
  * pelo chat/getBase64FromMediaMessage; o CRM não guarda o arquivo.
  */
 export async function midiaDaMensagem(empresaId: string | number, waId: string, telefone?: string, conta?: ContaWhats, bruta?: any): Promise<{ mimetype: string; dados: Buffer }> {
-  // A mídia fica na instância que enviou ou recebeu: a informada (ex.: campanha) ou a do número da conversa
-  const c = conta ? await credenciaisDaConta(empresaId, conta) : telefone ? await credenciaisPara(empresaId, telefone) : await credenciais(empresaId);
+  // A mídia fica na instância que enviou ou recebeu: a gravada na mensagem, a informada (ex.: campanha) ou a do número da conversa
+  const c = await credenciaisDaMensagem(empresaId, waId, conta, telefone);
   if (c.provedor !== 'evolution') throw new Error('Imagens das mensagens só pela Evolution.');
   bruta ??= await midiaGuardada(empresaId, waId);
   const { url, headers } = endereco(c, { zapi: '', evolution: 'chat/getBase64FromMediaMessage' });
@@ -1201,9 +1265,7 @@ export function iniciarEnvioWhatsApp() {
  * notificação para quem acessa Configurações (admins), no máximo uma igual a cada 6 h.
  */
 export async function vigiarWhatsApp(): Promise<string[]> {
-  const [rows] = await pool.query<any[]>(
-    "SELECT empresa_id, chave, valor FROM crm_config WHERE grupo = 'whatsapp' AND chave IN ('provedor', 'campanhas') AND empresa_id IS NOT NULL",
-  );
+  const [rows] = await pool.query<any[]>(`SELECT empresa_id, chave, valor FROM crm_config WHERE grupo = 'whatsapp' AND ${SQL_CONTAS} AND empresa_id IS NOT NULL`);
   // Expediente (horário do banco = Brasília): seg a sex fora dos feriados nacionais, das 10h às 18h (antes das 10h as 2 h para trás pegam a noite)
   const [[h]] = await pool.query<any[]>(
     "SELECT DATE_FORMAT(NOW(), '%Y-%m-%d') AS hoje, WEEKDAY(NOW()) < 5 AND HOUR(NOW()) BETWEEN 10 AND 17 AS expediente, HOUR(NOW()) * 60 + MINUTE(NOW()) AS minuto",
@@ -1231,7 +1293,7 @@ export async function vigiarWhatsApp(): Promise<string[]> {
             : `não foi possível consultar a Evolution (${err.message.slice(0, 200)}).`,
         );
       if (!aviso) return null;
-      await alertar(r.empresa_id, cfg.instancia, aviso);
+      await alertar(r.empresa_id, cfg.instancia, aviso, vendedorDaConta(conta));
       return `${r.empresa_id}/${cfg.instancia}: ${aviso}`;
     }),
   );
@@ -1323,12 +1385,12 @@ export function suspeitaDeRecebimento(
   return null;
 }
 
-/** Notificação para quem acessa Configurações; o mesmo aviso só se repete depois de 6 h */
-async function alertar(empresaId: number, instancia: string, texto: string): Promise<void> {
+/** Notificação para quem acessa Configurações (e o vendedor, se o número for dele); o mesmo aviso só se repete depois de 6 h */
+async function alertar(empresaId: number, instancia: string, texto: string, vendedor: number | null = null): Promise<void> {
   const [ja] = await pool.query<any[]>(
     "SELECT 1 FROM crm_notificacoes WHERE empresa_id = ? AND tipo = 'whatsapp' AND texto = ? AND criada_em >= NOW() - INTERVAL 6 HOUR LIMIT 1",
     [empresaId, texto.slice(0, 500)],
   );
   if (ja.length) return;
-  await notificar(empresaId, { tela: 'configuracoes' }, { tipo: 'whatsapp', titulo: `WhatsApp: verificar o número "${instancia}"`, texto, link: 'configuracoes' });
+  await notificar(empresaId, { tela: 'configuracoes', usuarios: vendedor ? [vendedor] : [] }, { tipo: 'whatsapp', titulo: `WhatsApp: verificar o número "${instancia}"`, texto, link: 'configuracoes' });
 }

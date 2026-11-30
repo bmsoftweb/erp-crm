@@ -4,7 +4,7 @@ import { pool } from './db.js';
 import { gravarLogo, grupoDaFilial, USUARIOS_FILIAL } from './erp.js';
 import { FieldDef, ResourceDef, RESOURCES, getResource, writableFields, columnNames, colunaSql, apelidos, paraColunas } from './schema.js';
 import { aposGravar, antesDeExcluir, antesDeGravar } from './regras.js';
-import { exigirAcesso } from './permissoes.js';
+import { ehAdmin, exigirAcesso } from './permissoes.js';
 import { gravarEnderecos, normalizarEnderecos } from './enderecos.js';
 import { gravarEnvolvidosAtividade, gravarParticipantes, normalizarParticipantes } from './participantes.js';
 import { conferirTrava, contratoDoItem, recalcularContrato } from './contratos.js';
@@ -21,7 +21,7 @@ const RESOURCES_PUBLICOS = RESOURCES.map(({ optionsSql, minhasSql, ...r }) => ({
  */
 async function conferirDonoAtividade(id: string, res: Response) {
   const u = res.locals.usuario;
-  if (u?.tipo === 'admin') return;
+  if (ehAdmin(u)) return;
   const [rows] = await pool.query<any[]>('SELECT criado_por, executor_id FROM crm_atividades WHERE id = ? AND empresa_id = ?', [id, res.locals.empresaId]);
   const a = rows[0];
   if (!a) return; // o DELETE devolve "não encontrado"
@@ -527,8 +527,12 @@ export function createCrudRouter() {
 
       // Usuário: dados em sys_usuarios (servem a todos os módulos) e o perfil do CRM na filial em crm_usuarios
       if (resource.name === 'usuarios') {
-        const [u] = await pool.query<any[]>(`SELECT 1 FROM ${USUARIOS_FILIAL} t WHERE t.empresa_id = ? AND t.id = ?`, [empresaId, req.params.id]);
+        const [u] = await pool.query<any[]>(`SELECT t.tipo FROM ${USUARIOS_FILIAL} t WHERE t.empresa_id = ? AND t.id = ?`, [empresaId, req.params.id]);
         if (!u.length) return res.status(404).json({ error: 'Usuário não encontrado nesta filial.' });
+        // Perfil Super: só outro Super dá, tira ou altera
+        if ((u[0].tipo === 'super' || payload.tipo === 'super') && res.locals.usuario?.tipo !== 'super') {
+          return res.status(403).json({ error: 'Só um usuário Super altera o perfil Super.' });
+        }
         const parte = (cols: string[]) => Object.fromEntries(Object.entries(payload).filter(([k]) => cols.includes(k)));
         const sys = parte(['nome', 'sigla', 'email', 'telefone', 'cargo']);
         const crm = parte(['tipo', 'departamento_id', 'revezamento']);

@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { pool } from './db.js';
 import { aposGravar, sincronizarNegocio } from './regras.js';
-import { exigirAcesso } from './permissoes.js';
+import { ehAdmin, exigirAcesso } from './permissoes.js';
 import { friendlyDbError } from './crud.js';
 import { calcularTotais, num } from './totais.js';
 import { gerarPdf } from './pdf.js';
@@ -859,7 +859,7 @@ ${link}` : mensagem;
    * pela aceitação, voltam a "recusada". Só administrador; recusa se o pedido já andou ou se há contrato.
    */
   router.post('/crm/propostas/:id/reverter', rota(async (req, res) => {
-    if (res.locals.usuario?.tipo !== 'admin') throw erro(403, 'Só o administrador pode reverter a proposta.');
+    if (!ehAdmin(res.locals.usuario)) throw erro(403, 'Só o administrador pode reverter a proposta.');
     const emp = empresaDa(res);
     const p = await lerDocumento('proposta', req.params.id, emp);
     if (!['aceita', 'recusada'].includes(p.status) && !p.aceite_em) throw erro(400, 'A proposta não foi aceita nem recusada: não há o que reverter.');

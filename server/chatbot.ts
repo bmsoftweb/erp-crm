@@ -5,7 +5,7 @@ import { pool } from './db.js';
 import { lerConfig } from './config.js';
 import { cifrar, decifrar, textoConfig } from './segredo.js';
 import { aposGravar, sincronizarNegocio } from './regras.js';
-import { chaveTelefone, CONTATO_RECENTE, contaDaConversa, donoDoTelefone, PESSOA_RECENTE, enviarAutomatica, enviarReservada, enviarWhatsApp, mostrarDigitando, reservarEnvio, telefoneWhatsApp, type ContaWhats, type Dono, type MensagemNova } from './whatsapp.js';
+import { chaveTelefone, CONTATO_RECENTE, contaDaConversa, donoDoTelefone, PESSOA_RECENTE, enviarAutomatica, enviarReservada, enviarWhatsApp, mostrarDigitando, reservarEnvio, telefoneWhatsApp, vendedorDaConta, type ContaWhats, type Dono, type MensagemNova } from './whatsapp.js';
 import { refProposta } from '../src/utils/formatters.js';
 import { campanhaDaConversa, PEDIU_SAIR, type CampanhaDaConversa } from './campanhas.js';
 import { CONTATOS, DO_GRUPO, EMPRESAS, PESSOAS, PRODUTOS, USUARIOS, USUARIOS_FILIAL } from './erp.js';
@@ -1425,6 +1425,8 @@ async function voltarAoTecnico(nova: MensagemNova, cfg: ConfigChatbot | null, us
 
 export async function responderComBot(nova: MensagemNova): Promise<void> {
   if (await tratarDescadastro(nova)) return;
+  // Número de vendedor: quem atende é o vendedor (a conversa já está com ele), sem Automação, bot nem fila
+  if (vendedorDaConta(await contaDaConversa(nova.empresaId, nova.telefone))) return;
   // Número numa conversa do bot de uma atividade: quem responde é ele, não a Automação (import dinâmico: ele usa este módulo)
   const { responderAtividade } = await import('./atividadeBot.js');
   if (await responderAtividade(nova)) return;

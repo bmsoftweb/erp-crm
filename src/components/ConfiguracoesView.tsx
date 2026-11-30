@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Usuario } from '../types';
+import { ehAdmin } from '../utils/menu';
 import { CamposPersonalizados } from './CamposPersonalizados';
-import { ConfigWhatsApp } from './ConfigWhatsApp';
+import { ConfigWhatsApp, ConfigWhatsAppVendedores } from './ConfigWhatsApp';
 import { ConfigAutomaticas } from './ConfigAutomaticas';
 import { ConfigChatbot } from './ConfigChatbot';
 import { ConfigIA } from './ConfigIA';
@@ -83,7 +84,7 @@ interface Props {
 
 export const ConfiguracoesView: React.FC<Props> = ({ usuario, onToast }) => {
   const [aba, setAba] = useState(ABAS[0].id);
-  const somenteLeitura = usuario?.tipo !== 'admin';
+  const somenteLeitura = !ehAdmin(usuario);
   const atual = ABAS.find((a) => a.id === aba) || ABAS[0];
 
   return (
@@ -131,6 +132,16 @@ export const ConfiguracoesView: React.FC<Props> = ({ usuario, onToast }) => {
                   </p>
                 </div>
                 <ConfigWhatsApp conta="campanhas" somenteLeitura={somenteLeitura} onToast={onToast} />
+              </section>
+              <section className="flex flex-col gap-3 pt-6 border-t border-stone-200 dark:border-stone-800">
+                <div>
+                  <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">WhatsApp dos vendedores</h3>
+                  <p className="text-xs text-stone-500 dark:text-stone-400 max-w-3xl">
+                    O número de cada vendedor, conectado ao CRM: as mensagens chegam na tela do WhatsApp já em atendimento com o vendedor
+                    (sem bot nem Automação), e só ele e os gestores veem essas conversas. As respostas saem pelo número dele.
+                  </p>
+                </div>
+                <ConfigWhatsAppVendedores somenteLeitura={somenteLeitura} onToast={onToast} />
               </section>
             </div>
           )}

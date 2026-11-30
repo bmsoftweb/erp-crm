@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { SelectAuto } from './SelectAuto';
 import { useGrudarNoFim } from '../utils/grudarNoFim';
 import { AlertCircle, ArrowLeft, ArrowRightLeft, Bot, Building2, CircleCheck, CircleSlash, Hand, Headset, Inbox, Layers, Lock, LockOpen, Megaphone, Network, Pause, Check, CheckCheck, Clock, FileText, Hash, Loader2, MessageCircle, MessageSquarePlus, Mic, Paperclip, Play, Reply, Search, SendHorizontal, Trash2, User, UserPlus, X } from 'lucide-react';
-import { ArquivoConversa, ConversaResumo, DestinoConversa, MensagemWhatsApp, createRecord, fetchDestinosConversa, fetchMidiaMensagem, fetchNumeroConversa, mudarAtendimentoConversa, encerrarConversa, descartarConversa, limparConversa, atenderConversa, marcarMensagemPrivada, apagarMensagem, pausarConversa, transferirConversa, fetchConversa, fetchOptions, fetchConversaDaAtividade, fetchConversas, responderConversa } from '../services/api';
+import { ArquivoConversa, ContaWhats, ConversaResumo, DestinoConversa, MensagemWhatsApp, createRecord, fetchDestinosConversa, fetchMidiaMensagem, fetchNumeroConversa, mudarAtendimentoConversa, encerrarConversa, descartarConversa, limparConversa, atenderConversa, marcarMensagemPrivada, apagarMensagem, pausarConversa, transferirConversa, fetchConversa, fetchOptions, fetchConversaDaAtividade, fetchConversas, responderConversa } from '../services/api';
 import { INPUT_CLASS, LABEL_CLASS, FIELD_CLASS, HINT_CLASS } from '../utils/formStyles';
 import { formatDateTimeBR, hojeIso, horaChegada } from '../utils/formatters';
 import { OpcaoRef } from '../types';
@@ -228,7 +228,7 @@ export const ConversasView: React.FC<Props> = ({ refreshToken, onVisto, pedido, 
   /** Responder: a mensagem escolhida vai citada na próxima enviada (como no WhatsApp) */
   const [respondendo, setRespondendo] = useState<MensagemWhatsApp | null>(null);
   /** Número que envia, escolhido na tela; null = por onde o cliente escreveu por último */
-  const [saiPor, setSaiPor] = useState<'provedor' | 'campanhas' | null>(null);
+  const [saiPor, setSaiPor] = useState<ContaWhats | null>(null);
   useEffect(() => {
     setRespondendo(null);
     setSaiPor(null);
@@ -388,7 +388,7 @@ export const ConversasView: React.FC<Props> = ({ refreshToken, onVisto, pedido, 
     setEnviando(true);
     try {
       const vinculada = atividade?.telefone === aberta ? atividade : null;
-      const r = await responderConversa(aberta, t, vinculada?.id, arquivo, respondendo?.id, conversa?.tem_campanhas ? numeroEnvio : 'provedor');
+      const r = await responderConversa(aberta, t, vinculada?.id, arquivo, respondendo?.id, numeroEnvio);
       setRespondendo(null);
       if (!audio) setTexto('');
       if (arquivo === anexo) setAnexo(null);
@@ -504,8 +504,15 @@ export const ConversasView: React.FC<Props> = ({ refreshToken, onVisto, pedido, 
   // Última mensagem da conversa foi uma campanha (o cliente ainda não respondeu): o padrão é o número das campanhas,
   // o mesmo chat em que ele recebeu; senão, o número por onde ele escreveu
   const ultimaMsg = conversa?.mensagens.filter((m) => m.tipo !== 'evento' && m.tipo !== 'encerramento').at(-1);
-  const numeroPadrao = ultimaMsg?.campanha ? 'campanhas' : (conversa?.conta ?? 'provedor');
+  // Conversa nova (sem mensagens) começada por um vendedor com número próprio: sai pelo número dele
+  const meuNumero = conversa?.numeros.find((n) => n.conta === `vendedor_${eu}`)?.conta;
+  const candidato: ContaWhats = ultimaMsg?.campanha ? 'campanhas' : !ultimaMsg && meuNumero ? meuNumero : (conversa?.conta ?? 'provedor');
+  // Número que saiu da configuração (vendedor removido): as respostas saem pelo principal
+  const numeroPadrao: ContaWhats = conversa?.numeros.some((n) => n.conta === candidato) ? candidato : 'provedor';
   const numeroEnvio = saiPor ?? numeroPadrao;
+  const nomeNumero = (c: string) => conversa?.nomes_contas[c] ?? 'número principal';
+  // A conversa passou por mais de um número: cada mensagem enviada mostra o número
+  const variosNumeros = new Set(conversa?.mensagens.map((m) => m.conta).filter(Boolean)).size > 1;
   const podeMexer = Boolean(conversa) && !travada;
   /** Pode transferir: só quem está atendendo */
   const podeTransferir = conversa?.estado === 'atendimento' && conversa.eu_atendo;
@@ -766,6 +773,14 @@ export const ConversasView: React.FC<Props> = ({ refreshToken, onVisto, pedido, 
                           WhatsApp Campanha
                         </span>
                       )}
+                      {c.conta_nome && (
+                        <span
+                          title="Entrou pelo WhatsApp do vendedor: as respostas saem por esse número"
+                          className="shrink-0 text-[10px] font-semibold px-1.5 rounded bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"
+                        >
+                          {c.conta_nome}
+                        </span>
+                      )}
                       {c.estado === 'encerrado' && (
                         <span
                           title="Atendimento encerrado: a próxima mensagem do cliente começa um novo atendimento"
@@ -1011,7 +1026,8 @@ export const ConversasView: React.FC<Props> = ({ refreshToken, onVisto, pedido, 
                     </div>
                     {mensagens.map((m) => {
                       const minha = m.direcao === 'enviada';
-                      const origem = minha ? (m.bot ? (conversa.bot_nome ? `${conversa.bot_nome} (bot)` : 'Bot') : m.campanha ? 'Campanha' : m.automatica ? 'Automática' : m.usuario_nome) : null;
+                      const quem = minha ? (m.bot ? (conversa.bot_nome ? `${conversa.bot_nome} (bot)` : 'Bot') : m.campanha ? 'Campanha' : m.automatica ? 'Automática' : m.usuario_nome) : null;
+                      const origem = minha && variosNumeros && m.conta ? [quem, conversa.nomes_contas[m.conta]].filter(Boolean).join(' · ') : quem;
                       // Evento do atendimento (começou, transferiu, liberado pelo tempo): linha discreta
                       if (m.tipo === 'evento') {
                         // Falha da automação (server/chatbot.ts, avisarFalha): em vermelho, para o técnico ver
@@ -1182,22 +1198,25 @@ export const ConversasView: React.FC<Props> = ({ refreshToken, onVisto, pedido, 
                 Ao responder, você passa a atender esta conversa (o bot para e só você responde).
               </div>
             )}
-            {conversa?.tem_campanhas && (
+            {(conversa?.numeros.length ?? 0) > 1 && (
               <div className="shrink-0 px-3 py-2 flex flex-wrap items-center gap-2 text-[11px] text-stone-500 dark:text-stone-400">
                 <label htmlFor="cv-sai-por" className="font-semibold">Sai pelo</label>
                 <SelectAuto
                   id="cv-sai-por"
                   value={numeroEnvio}
-                  onChange={(e) => setSaiPor(e.target.value as 'provedor' | 'campanhas')}
+                  onChange={(e) => setSaiPor(e.target.value as ContaWhats)}
                   title="Número do WhatsApp por onde a mensagem sai"
                   className="h-6 px-1.5 rounded border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-[11px] text-stone-700 dark:text-stone-200 cursor-pointer"
                 >
-                  <option value="provedor">WhatsApp principal</option>
-                  <option value="campanhas">WhatsApp das campanhas</option>
+                  {conversa?.numeros.map((n) => (
+                    <option key={n.conta} value={n.conta}>
+                      {n.nome}
+                    </option>
+                  ))}
                 </SelectAuto>
-                {numeroEnvio !== numeroPadrao && (
+                {numeroEnvio !== numeroPadrao && Boolean(ultimaMsg) && (
                   <span className="text-amber-700 dark:text-amber-400">
-                    {ultimaMsg?.campanha ? 'A campanha chegou' : 'O cliente escreveu'} pelo {numeroPadrao === 'campanhas' ? 'número das campanhas' : 'número principal'}: no celular dele, esta mensagem cai em outro chat.
+                    {ultimaMsg?.campanha ? 'A campanha chegou' : 'O cliente escreveu'} pelo {nomeNumero(numeroPadrao)}: no celular dele, esta mensagem cai em outro chat.
                   </span>
                 )}
               </div>

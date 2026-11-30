@@ -6,6 +6,11 @@ import { RESOURCES } from './schema.js';
  * mesmos ids da barra lateral (src/utils/menu.ts). NULL = acessa tudo; administrador acessa tudo.
  */
 
+/** Administrador ou Super (o super-usuário: tudo o que o administrador faz, e só ele mexe em outro Super) */
+export function ehAdmin(usuario: any): boolean {
+  return usuario?.tipo === 'admin' || usuario?.tipo === 'super';
+}
+
 /** Opções do menu que não são cadastros (Configurações fica fora: só administrador) */
 const TELAS = ['dashboard', 'kanban', 'conversas', 'prospeccao'];
 
@@ -36,14 +41,14 @@ export function prepararPermissoes(valor: unknown): string[] | null {
 /** O usuário acessa a opção do menu (mesma regra de podeAcessar em src/utils/menu.ts) */
 export function podeAcessar(usuario: any, id: string): boolean {
   if (!usuario) return false;
-  if (SO_ADMIN.includes(id)) return usuario.tipo === 'admin';
-  if (usuario.tipo === 'admin') return true;
+  if (SO_ADMIN.includes(id)) return ehAdmin(usuario);
+  if (ehAdmin(usuario)) return true;
   const lista = lerPermissoes(usuario.permissoes);
   return !lista || lista.includes(id);
 }
 
 /** Importação de dados (do BM e de arquivo): só gerente e administrador (mesma regra em src/utils/menu.ts) */
-export const podeImportar = (usuario: any): boolean => usuario?.tipo === 'admin' || usuario?.tipo === 'gerente';
+export const podeImportar = (usuario: any): boolean => ehAdmin(usuario) || usuario?.tipo === 'gerente';
 
 /** Middleware das rotas de importação: recusa (403) quem não é gerente nem administrador */
 export function exigirImportador(_req: Request, res: Response, next: NextFunction) {

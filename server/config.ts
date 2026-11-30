@@ -1,10 +1,11 @@
 import { Router, Request, Response } from 'express';
 import { pool } from './db.js';
-import { conferirInstanciaUnica, configWhatsPublica, contaWhats, prepararConfigWhats, testarWhatsApp, conectarWhatsApp, desconectarWhatsApp, ativarRecebimento } from './whatsapp.js';
+import { conferirInstanciaUnica, configWhatsPublica, contaWhats, numerosWhatsApp, prepararConfigWhats, testarWhatsApp, conectarWhatsApp, desconectarWhatsApp, ativarRecebimento, vendedorDaConta } from './whatsapp.js';
+import { USUARIOS_FILIAL } from './erp.js';
 import { automaticasPublica, prepararAutomaticas } from './automaticas.js';
 import { chatbotPublica, prepararChatbot, testarChatbot } from './chatbot.js';
 import { jornadaPublica, prepararJornada } from './jornada.js';
-import { exigirAcesso } from './permissoes.js';
+import { ehAdmin, exigirAcesso } from './permissoes.js';
 import { pesquisaPublica, prepararPesquisa } from './pesquisa.js';
 import { cadastrarWebhookCofre, configD4Publica, prepararConfigD4, verificarConta } from './d4sign.js';
 import { configProspeccaoPublica, prepararConfigProspeccao } from './prospeccao.js';
@@ -49,15 +50,18 @@ const COM_SEGREDO: Record<string, { preparar: (valor: any, anterior: any) => any
   'prospeccao.google': { preparar: (v, a) => prepararConfigProspeccao(v, a), publica: (v) => configProspeccaoPublica(v) },
 };
 export const somenteAdmin = (res: Response) => {
-  if (res.locals.usuario?.tipo !== 'admin') {
+  if (!ehAdmin(res.locals.usuario)) {
     throw Object.assign(new Error('Somente administradores alteram as configurações.'), { status: 403 });
   }
 };
 
 const TAMANHO_MAX = 1_000_000;
 
+/** Número de WhatsApp: o padrão, o das campanhas ou o de um vendedor (vendedor_<id do usuário>) */
+const ehNumeroWhats = (grupo: string, chave: string) => grupo === 'whatsapp' && (chave === 'provedor' || chave === 'campanhas' || vendedorDaConta(chave) !== null);
+
 function validar(grupo: string, chave: string) {
-  if (!CHAVES[grupo]?.includes(chave)) {
+  if (!CHAVES[grupo]?.includes(chave) && !ehNumeroWhats(grupo, chave)) {
     throw Object.assign(new Error(`Configuração desconhecida: ${grupo}.${chave}`), { status: 404 });
   }
 }
@@ -79,6 +83,16 @@ export async function lerConfig(empresaId: string, grupo: string, chave: string)
 export function createConfigRouter(): Router {
   const router = Router();
 
+  /** Números dos vendedores configurados (Configurações › WhatsApp) */
+  router.get('/config/whatsapp/numeros', async (_req: Request, res: Response) => {
+    try {
+      exigirAcesso(res, 'configuracoes', 'as Configurações');
+      res.json((await numerosWhatsApp(res.locals.empresaId)).filter((n) => n.usuario_id));
+    } catch (err: any) {
+      res.status(err.status || 400).json({ error: err.message });
+    }
+  });
+
   router.get('/config/:grupo/:chave', async (req: Request, res: Response) => {
     try {
       const { grupo, chave } = req.params;
@@ -87,7 +101,7 @@ export function createConfigRouter(): Router {
       if (!(grupo === 'pessoas' && chave === 'campos_personalizados')) exigirAcesso(res, 'configuracoes', 'as Configurações');
       validar(grupo, chave);
       const valor = await lerConfig(String(res.locals.empresaId), grupo, chave);
-      const segredo = COM_SEGREDO[`${grupo}.${chave}`];
+      const segredo = COM_SEGREDO[ehNumeroWhats(grupo, chave) ? 'whatsapp.provedor' : `${grupo}.${chave}`];
       const publico = segredo ? segredo.publica(valor) : valor;
       // Nó IA sem texto-base próprio: mostra o texto-base antigo do Chatbot, que é o que ele usa
       // (ao salvar a automação, o texto passa a ficar no nó)
@@ -108,9 +122,15 @@ export function createConfigRouter(): Router {
       const { grupo, chave } = req.params;
       validar(grupo, chave);
       const empresaId = String(res.locals.empresaId);
-      const segredo = COM_SEGREDO[`${grupo}.${chave}`];
+      const segredo = COM_SEGREDO[ehNumeroWhats(grupo, chave) ? 'whatsapp.provedor' : `${grupo}.${chave}`];
       const valor = segredo ? segredo.preparar(req.body?.valor, await lerConfig(empresaId, grupo, chave)) : req.body?.valor;
-      if (grupo === 'whatsapp' && (chave === 'provedor' || chave === 'campanhas')) await conferirInstanciaUnica(empresaId, valor, contaWhats(chave));
+      if (ehNumeroWhats(grupo, chave)) await conferirInstanciaUnica(empresaId, valor, contaWhats(chave));
+      // Número de vendedor: de um usuário com acesso a esta filial
+      const vendedor = vendedorDaConta(chave);
+      if (grupo === 'whatsapp' && vendedor && valor) {
+        const [u] = await pool.query<any[]>(`SELECT id FROM ${USUARIOS_FILIAL} usuarios WHERE id = ? AND empresa_id = ? AND ativo = 1`, [vendedor, empresaId]);
+        if (!u.length) throw new Error('WhatsApp: o vendedor precisa ser um usuário ativo desta empresa.');
+      }
       const texto = JSON.stringify(valor ?? null);
       if (texto.length > TAMANHO_MAX) {
         return res.status(413).json({ error: 'Configuração grande demais.' });
@@ -157,7 +177,7 @@ export function createConfigRouter(): Router {
   });
 
   /** Consulta no provedor se o número do WhatsApp gravado está conectado */
-  router.post('/config/whatsapp/:conta(provedor|campanhas)/testar', async (req: Request, res: Response) => {
+  router.post('/config/whatsapp/:conta(provedor|campanhas|vendedor_[0-9]+)/testar', async (req: Request, res: Response) => {
     try {
       somenteAdmin(res);
       res.json({ success: true, ...(await testarWhatsApp(String(res.locals.empresaId), contaWhats(req.params.conta))) });
@@ -167,7 +187,7 @@ export function createConfigRouter(): Router {
   });
 
   /** QR Code para conectar o número do WhatsApp gravado (ou "já conectado") */
-  router.post('/config/whatsapp/:conta(provedor|campanhas)/conectar', async (req: Request, res: Response) => {
+  router.post('/config/whatsapp/:conta(provedor|campanhas|vendedor_[0-9]+)/conectar', async (req: Request, res: Response) => {
     try {
       somenteAdmin(res);
       res.json({ success: true, ...(await conectarWhatsApp(String(res.locals.empresaId), contaWhats(req.params.conta))) });
@@ -187,7 +207,7 @@ export function createConfigRouter(): Router {
   });
 
   /** Cadastra na Evolution o endereço do CRM para receber mensagens e avisos de entrega/leitura */
-  router.post('/config/whatsapp/:conta(provedor|campanhas)/receber', async (req: Request, res: Response) => {
+  router.post('/config/whatsapp/:conta(provedor|campanhas|vendedor_[0-9]+)/receber', async (req: Request, res: Response) => {
     try {
       somenteAdmin(res);
       res.json({ success: true, ...(await ativarRecebimento(String(res.locals.empresaId), String(req.body?.origem ?? ''), contaWhats(req.params.conta))) });
@@ -197,7 +217,7 @@ export function createConfigRouter(): Router {
   });
 
   /** Desconecta o número do WhatsApp gravado (logout na instância) */
-  router.post('/config/whatsapp/:conta(provedor|campanhas)/desconectar', async (req: Request, res: Response) => {
+  router.post('/config/whatsapp/:conta(provedor|campanhas|vendedor_[0-9]+)/desconectar', async (req: Request, res: Response) => {
     try {
       somenteAdmin(res);
       await desconectarWhatsApp(String(res.locals.empresaId), contaWhats(req.params.conta));

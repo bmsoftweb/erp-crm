@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { SelectAuto } from './SelectAuto';
 import { Loader2, PlugZap, QrCode, Save, Smartphone, Unplug, Webhook, X } from 'lucide-react';
-import { ativarRecebimentoWhatsApp, conectarWhatsApp, ContaWhats, desconectarWhatsApp, fetchConfig, salvarConfig, testarWhatsApp } from '../services/api';
+import { ativarRecebimentoWhatsApp, conectarWhatsApp, ContaWhats, desconectarWhatsApp, fetchConfig, fetchNumerosVendedores, fetchOptions, salvarConfig, testarWhatsApp } from '../services/api';
+import { OpcaoRef } from '../types';
 import { INPUT_CLASS, LABEL_CLASS, FIELD_CLASS, HINT_CLASS } from '../utils/formStyles';
 import { NumberField } from './NumberField';
 import { AvisoErro } from './AvisoErro';
@@ -23,8 +24,10 @@ const VAZIO: Whats = { provedor: '', url: '', instancia: '', intervalo: '5', tok
 interface Props {
   somenteLeitura: boolean;
   onToast: (msg: string) => void;
-  /** provedor = WhatsApp padrão (atendimento, propostas); campanhas = outro número só para as campanhas */
+  /** provedor = WhatsApp padrão (atendimento, propostas); campanhas = outro número só para as campanhas; vendedor_<id> = número do vendedor */
   conta?: ContaWhats;
+  /** Depois de gravar (a lista dos vendedores se atualiza) */
+  onGravado?: () => void;
 }
 
 /**
@@ -32,9 +35,10 @@ interface Props {
  * "campanhas", o número só das campanhas (sem ele, as campanhas saem pelo padrão).
  * Os tokens são gravados cifrados no servidor e nunca voltam para a tela: só se sabe se existem.
  */
-export const ConfigWhatsApp: React.FC<Props> = ({ somenteLeitura, onToast, conta: contaProp }) => {
+export const ConfigWhatsApp: React.FC<Props> = ({ somenteLeitura, onToast, conta: contaProp, onGravado }) => {
   const conta: ContaWhats = contaProp ?? 'provedor';
   const campanhas = conta === 'campanhas';
+  const vendedor = conta.startsWith('vendedor_');
   /** Ids dos campos: as duas contas ficam na mesma tela */
   const idc = (nome: string) => `wa-${conta}-${nome}`;
   const [v, setV] = useState<Whats | null>(null);
@@ -137,11 +141,14 @@ export const ConfigWhatsApp: React.FC<Props> = ({ somenteLeitura, onToast, conta
         .catch(() => {});
       onToast(
         ativo
-          ? `Configuração do WhatsApp${campanhas ? ' das campanhas' : ''} gravada.`
+          ? `Configuração do WhatsApp${campanhas ? ' das campanhas' : vendedor ? ' do vendedor' : ''} gravada.`
           : campanhas
             ? 'WhatsApp das campanhas removido: as campanhas voltam a sair pelo WhatsApp padrão.'
-            : 'Configuração do WhatsApp removida: vale a do servidor (.env).',
+            : vendedor
+              ? 'WhatsApp do vendedor removido: as conversas dele continuam, e as respostas saem pelo WhatsApp principal.'
+              : 'Configuração do WhatsApp removida: vale a do servidor (.env).',
       );
+      onGravado?.();
     } catch (err: any) {
       setErro(err.message);
     } finally {
@@ -188,16 +195,21 @@ export const ConfigWhatsApp: React.FC<Props> = ({ somenteLeitura, onToast, conta
         <div className={`${FIELD_CLASS} sm:col-span-2`}>
           <label htmlFor={idc('provedor')} className={LABEL_CLASS}>Provedor</label>
           <SelectAuto id={idc('provedor')} value={v.provedor} onChange={(e) => alterar({ provedor: e.target.value as Whats['provedor'] })} className={`${campo} cursor-pointer`}>
-            <option value="">{campanhas ? '— Nenhum (as campanhas usam o WhatsApp padrão) —' : '— Nenhum (usa o .env do servidor) —'}</option>
+            <option value="">
+              {campanhas ? '— Nenhum (as campanhas usam o WhatsApp padrão) —' : vendedor ? '— Nenhum (tira o número do vendedor) —' : '— Nenhum (usa o .env do servidor) —'}
+            </option>
             <option value="evolution">Evolution API</option>
             <option value="zapi">Z-API</option>
           </SelectAuto>
         </div>
-        <div className={FIELD_CLASS}>
-          <label htmlFor={idc('intervalo')} className={LABEL_CLASS}>Intervalo (segundos)</label>
-          <NumberField id={idc('intervalo')} value={v.intervalo} onChange={(i) => alterar({ intervalo: i })} scale={0} disabled={!ativo} className={campo} />
-          <span className={HINT_CLASS}>{campanhas ? 'Pausa entre as mensagens das campanhas' : 'Pausa entre mensagens das campanhas (sem o WhatsApp das campanhas)'}</span>
-        </div>
+        {/* Número do vendedor não manda campanhas: sem intervalo */}
+        {!vendedor && (
+          <div className={FIELD_CLASS}>
+            <label htmlFor={idc('intervalo')} className={LABEL_CLASS}>Intervalo (segundos)</label>
+            <NumberField id={idc('intervalo')} value={v.intervalo} onChange={(i) => alterar({ intervalo: i })} scale={0} disabled={!ativo} className={campo} />
+            <span className={HINT_CLASS}>{campanhas ? 'Pausa entre as mensagens das campanhas' : 'Pausa entre mensagens das campanhas (sem o WhatsApp das campanhas)'}</span>
+          </div>
+        )}
 
         {ativo && (
           <>
@@ -246,7 +258,12 @@ export const ConfigWhatsApp: React.FC<Props> = ({ somenteLeitura, onToast, conta
               <div className="sm:col-span-4 flex flex-wrap items-center gap-3 p-3 rounded-lg bg-stone-50 dark:bg-stone-950/60 border border-stone-200 dark:border-stone-800">
                 <div className="flex-1 min-w-64 text-xs text-stone-600 dark:text-stone-300">
                   <b>Recebimento de mensagens</b>: a Evolution avisa o CRM das mensagens recebidas e da entrega e leitura das enviadas
-                  {campanhas ? ' (respostas às campanhas entram na conversa e seguem a Automação das campanhas, se ligada)' : ''}. Ative pelo endereço público do CRM
+                  {campanhas
+                    ? ' (respostas às campanhas entram na conversa e seguem a Automação das campanhas, se ligada)'
+                    : vendedor
+                      ? ' (as conversas entram já em atendimento com o vendedor, sem bot nem Automação)'
+                      : ''}
+                  . Ative pelo endereço público do CRM
                   (o da Vercel): a Evolution não alcança o computador local.
                   <div className={`mt-1 font-semibold ${recebimento ? 'text-emerald-700 dark:text-emerald-400' : 'text-stone-500'}`}>
                     {recebimento
@@ -356,11 +373,13 @@ export const ConfigWhatsApp: React.FC<Props> = ({ somenteLeitura, onToast, conta
       )}
       {desconectando && (
         <ConfirmDialog
-          titulo={campanhas ? 'Desconectar o WhatsApp das campanhas?' : 'Desconectar o WhatsApp?'}
+          titulo={campanhas ? 'Desconectar o WhatsApp das campanhas?' : vendedor ? 'Desconectar o WhatsApp do vendedor?' : 'Desconectar o WhatsApp?'}
           mensagem={
             campanhas
               ? 'O número sai da instância e as campanhas deixam de ser enviadas por WhatsApp até conectar de novo pelo QR Code.'
-              : 'O número sai da instância e as propostas e campanhas deixam de ser enviadas por WhatsApp até conectar de novo pelo QR Code.'
+              : vendedor
+                ? 'O número sai da instância e as mensagens dos clientes do vendedor deixam de chegar ao CRM até conectar de novo pelo QR Code.'
+                : 'O número sai da instância e as propostas e campanhas deixam de ser enviadas por WhatsApp até conectar de novo pelo QR Code.'
           }
           confirmar="Desconectar"
           onConfirmar={async () => {
@@ -373,5 +392,60 @@ export const ConfigWhatsApp: React.FC<Props> = ({ somenteLeitura, onToast, conta
         />
       )}
     </form>
+  );
+};
+
+/**
+ * Configurações › WhatsApp dos vendedores: um número por vendedor (chave vendedor_<id do usuário>).
+ * O cliente que escreve para o número do vendedor cai direto em atendimento com ele; só ele e os gestores veem a conversa.
+ * Para tirar um número: Provedor "— Nenhum —" e gravar.
+ */
+export const ConfigWhatsAppVendedores: React.FC<Omit<Props, 'conta' | 'onGravado'>> = ({ somenteLeitura, onToast }) => {
+  /** novo: acrescentado na tela e ainda não gravado */
+  const [lista, setLista] = useState<{ conta: ContaWhats; nome: string; novo?: boolean }[] | null>(null);
+  const [usuarios, setUsuarios] = useState<OpcaoRef[]>([]);
+  const [erro, setErro] = useState('');
+  const carregar = () =>
+    fetchNumerosVendedores()
+      .then((r) => setLista((ant) => [...r, ...(ant ?? []).filter((a) => a.novo && !r.some((n) => n.conta === a.conta))]))
+      .catch((e) => setErro(e.message));
+  useEffect(() => {
+    carregar();
+    fetchOptions('usuarios', 'nome').then(setUsuarios).catch(() => {});
+  }, []);
+  const livres = usuarios.filter((u) => !lista?.some((n) => n.conta === `vendedor_${u.value}`));
+  return (
+    <div className="flex flex-col gap-6">
+      {erro && <AvisoErro mensagem={erro} onFechar={() => setErro('')} />}
+      {lista?.map((n) => (
+        <div key={n.conta} className="flex flex-col gap-2">
+          <h4 className="text-xs font-bold text-stone-700 dark:text-stone-200">{n.nome}</h4>
+          <ConfigWhatsApp conta={n.conta} somenteLeitura={somenteLeitura} onToast={onToast} onGravado={carregar} />
+        </div>
+      ))}
+      {lista && !lista.length && <p className="text-xs text-stone-500 dark:text-stone-400">Nenhum vendedor com número próprio.</p>}
+      {!somenteLeitura && (
+        <div className={`${FIELD_CLASS} max-w-sm`}>
+          <label htmlFor="wa-vendedor-novo" className={LABEL_CLASS}>Acrescentar o número de um vendedor</label>
+          <SelectAuto
+            id="wa-vendedor-novo"
+            value=""
+            onChange={(e) => {
+              const u = usuarios.find((x) => x.value === e.target.value);
+              if (u) setLista((l) => [...(l ?? []), { conta: `vendedor_${Number(u.value)}`, nome: `WhatsApp de ${u.label}`, novo: true }]);
+            }}
+            className={`${INPUT_CLASS} cursor-pointer`}
+          >
+            <option value="">— Escolha o vendedor —</option>
+            {livres.map((u) => (
+              <option key={u.value} value={u.value}>
+                {u.label}
+              </option>
+            ))}
+          </SelectAuto>
+          <span className={HINT_CLASS}>Escolha o provedor e grave; depois conecte pelo QR Code.</span>
+        </div>
+      )}
+    </div>
   );
 };

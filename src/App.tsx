@@ -44,7 +44,7 @@ import { ConfiguracoesView } from './components/ConfiguracoesView';
 import { ConversasView, PedidoConversa } from './components/ConversasView';
 import { BotaoWhatsApp } from './components/BotaoWhatsApp';
 import { BotaoPermissoes } from './components/PermissoesUsuario';
-import { gruposDoMenu, podeAcessar, podeImportar, type ItemMenu } from './utils/menu';
+import { ehAdmin, gruposDoMenu, podeAcessar, podeImportar, type ItemMenu } from './utils/menu';
 import { ThemeMode, getInitialTheme, applyTheme } from './utils/theme';
 import { Sessao, lerSessao, salvarSessao, limparSessao, atualizarSessao } from './utils/session';
 import { fecharNoMaster } from './utils/origemMaster';
@@ -470,7 +470,7 @@ export default function App() {
         </main>
       ) : activeTab === 'consultas' ? (
         <main className="flex-1 flex flex-col min-h-0 w-full">
-          <ConsultasView admin={usuario?.tipo === 'admin'} />
+          <ConsultasView admin={ehAdmin(usuario)} />
         </main>
       ) : activeTab === 'prospeccao' ? (
         <main className="flex-1 flex flex-col min-h-0 w-full">
@@ -571,7 +571,7 @@ export default function App() {
                         <BotaoGerarContrato registro={row} onAbrirContratos={() => navegar('contratos')} onToast={showToast} />
                       )}
                       {/* TEMPORÁRIO (testes): Reverter, só para o administrador */}
-                      {activeResource.name === 'propostas' && usuario?.tipo === 'admin' && (row.status === 'aceita' || row.status === 'recusada') && (
+                      {activeResource.name === 'propostas' && ehAdmin(usuario) && (row.status === 'aceita' || row.status === 'recusada') && (
                         <BotaoReverter registro={row} onRecarregar={recarregar} onToast={showToast} />
                       )}
                       <BotaoClonar

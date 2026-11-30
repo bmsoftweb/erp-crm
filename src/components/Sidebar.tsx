@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Handshake, KeyRound, LockKeyhole, LogOut, Star, X, User, type LucideIcon } from 'lucide-react';
 import { Usuario, ResourceDef } from '../types';
-import { gruposDoMenu, podeAcessar } from '../utils/menu';
+import { ehAdmin, gruposDoMenu, podeAcessar } from '../utils/menu';
 import { trocarMinhaSenha } from '../services/api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { INPUT_CLASS, LABEL_CLASS, FIELD_CLASS } from '../utils/formStyles';
@@ -175,7 +175,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Mesmas opções das permissões do usuário (utils/menu.ts); só as que ele acessa */}
         {gruposDoMenu(resources).map((g, i) => {
           const itens = g.itens.filter((it) => podeAcessar(usuario, it.id));
-          const usuarios = g.titulo === 'Sistema' && usuario?.tipo === 'admin' ? resources.find((x) => x.name === 'usuarios') : undefined;
+          const usuarios = g.titulo === 'Sistema' && ehAdmin(usuario) ? resources.find((x) => x.name === 'usuarios') : undefined;
           return (
             <React.Fragment key={g.titulo}>
               {/* Usuários: só administradores (fora das permissões), antes de Sistema */}
