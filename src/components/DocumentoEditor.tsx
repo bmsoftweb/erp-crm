@@ -273,7 +273,7 @@ export const DocumentoEditor: React.FC<DocumentoEditorProps> = ({
   const parcelasDaCondicao = (nome: string): ParcelaTela[] => {
     const c = condicoes.find((x) => x.nome === nome);
     if (!c) return [];
-    return gerarParcelas(c.prazos, tot.total, hojeIso(), c.forma_pagamento).map((x) => ({
+    return gerarParcelas(c.prazos, tot.total, hojeIso(), c.forma_pagamento, c).map((x) => ({
       chave: novaChave(),
       vencimento: x.vencimento,
       forma_pagamento: x.forma_pagamento,
@@ -687,7 +687,7 @@ export const DocumentoEditor: React.FC<DocumentoEditorProps> = ({
               </div>
               {parcelas.length === 0 ? (
                 <p className="px-4 py-4 text-xs text-stone-500 dark:text-stone-400">
-                  Esta condição não está no cadastro (Cadastros › Condições de Pagamento): escolha uma condição cadastrada para gerar as parcelas.
+                  Esta condição não está no cadastro (erp-vendas › Cadastros › Planos de pagamento): escolha uma condição cadastrada para gerar as parcelas.
                 </p>
               ) : (
                 <table className="w-full text-xs">

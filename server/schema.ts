@@ -11,7 +11,6 @@
  * Todo recurso declara scopeSql, aplicado em TODA consulta (alias "t", um "?" = empresa).
  */
 
-import { FORMAS_PAGAMENTO } from '../src/utils/parcelas.js';
 import { DO_GRUPO, EMPRESAS, FOTOS_SQL, LOGO, PESSOAS, PESSOA_DO_CRM, PESSOA_DO_GRUPO, PRODUTOS, USUARIOS, USUARIOS_FILIAL } from './erp.js';
 
 export type FieldType =
@@ -1412,42 +1411,6 @@ export const RESOURCES: ResourceDef[] = [
       { name: 'ativo', label: 'Ativo', type: 'boolean', readOnly: true, listed: true, filterable: true },
       { name: 'fotos', label: 'Fotos', type: 'fotos', sql: FOTOS_SQL, hint: 'Até 4 fotos, do computador ou da internet' },
       ...CRIADO_ATUALIZADO_ERP,
-    ],
-  },
-  {
-    // Condições de pagamento: os prazos geram as parcelas da proposta (vencimento, forma e valor)
-    name: 'condicoes_pagamento',
-    table: 'crm_condicoes_pagamento',
-    tenantColumn: 'empresa_id',
-    scopeSql: 't.empresa_id = ?',
-    label: 'Condições de Pagamento',
-    labelSingular: 'Condição de Pagamento',
-    description: 'Prazos e forma de pagamento: na proposta, geram as parcelas com vencimento e valor',
-    icon: 'CreditCard',
-    group: 'cadastros',
-    pk: ['id'],
-    autoIncrement: true,
-    labelField: 'nome',
-    defaultSort: { field: 'nome', dir: 'asc' },
-    canCreate: true,
-    canUpdate: true,
-    canDelete: true,
-    fields: [
-      ID,
-      { name: 'nome', label: 'Nome', type: 'text', required: true, listed: true, searchable: true, maxLength: 100, hint: 'Como aparece na proposta (ex.: Entrada + 30/60 dias)' },
-      {
-        name: 'prazos',
-        label: 'Prazos (dias)',
-        type: 'text',
-        required: true,
-        listed: true,
-        maxLength: 100,
-        placeholder: '0/30/60',
-        hint: 'Dias de cada parcela a partir da data da proposta, separados por "/": 0 = à vista; 30/60/90 = três parcelas',
-      },
-      { name: 'forma_pagamento', label: 'Forma de Pagamento', type: 'enum', required: true, listed: true, filterable: true, options: FORMAS_PAGAMENTO.map((f) => ({ value: f, label: f })), default: 'Boleto', hint: 'Forma padrão das parcelas (pode ser trocada em cada parcela na proposta)' },
-      { name: 'ativo', label: 'Ativo', type: 'boolean', listed: true, filterable: true, default: true, width: 'xs' },
-      ...CRIADO_ATUALIZADO,
     ],
   },
   {

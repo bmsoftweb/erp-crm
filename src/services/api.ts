@@ -1,3 +1,4 @@
+import type { RegraPlano } from '../utils/parcelas';
 import {
   ResourceDef,
   ListaPaginada,
@@ -240,8 +241,8 @@ export async function enviarAnexoProposta(id: Id, empresaId: Id, numero: Id, arq
 export const excluirAnexoProposta = (id: Id, anexoId: Id) =>
   enviar('DELETE', `/api/crm/propostas/${encodeURIComponent(String(id))}/anexos/${encodeURIComponent(String(anexoId))}`);
 
-/** Condições de pagamento ativas (Cadastros), com os prazos e a forma padrão: o editor gera as parcelas */
-export const fetchCondicoesPagamento = (): Promise<{ id: number; nome: string; prazos: string; forma_pagamento: string }[]> =>
+/** Planos de pagamento ativos (cadastro do erp-vendas), com os prazos, a forma e a regra de vencimento: o editor gera as parcelas */
+export const fetchCondicoesPagamento = (): Promise<({ id: number; nome: string; prazos: string; forma_pagamento: string } & RegraPlano)[]> =>
   get('/api/crm/condicoes-pagamento');
 /** TEMPORÁRIO (testes): proposta aceita/recusada volta para "enviada" (server/crm.ts) */
 export const reverterProposta = (id: Id): Promise<{ success: boolean; pedidos_excluidos: number }> =>

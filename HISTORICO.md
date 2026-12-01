@@ -2,6 +2,11 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.230 — 2026-11-30
+
+- Condições de pagamento: o cadastro passou para o erp-vendas (Cadastros › Planos de pagamento, tabela `ven_planos_pagamento`); o CRM só lê os planos.
+- Propostas e pedidos: as parcelas seguem a regra do plano (dia fixo com carência e "mesmo dia do mês" nos prazos de 30 em 30).
+
 ## 0.0.229 — 2026-11-29
 
 - Configurações › WhatsApp: seção "WhatsApp dos vendedores" para acrescentar o número de um usuário ativo da empresa (provedor, QR Code, testar, conectar, desconectar e ativar recebimento). A instância não pode repetir a de outro número da empresa; número de vendedor não tem intervalo de campanha. Script `erp-crm/extras/2026-11-26_whatsapp_numeros_vendedores.sql`.

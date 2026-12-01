@@ -892,10 +892,10 @@ ${link}` : mensagem;
     res.json({ success: true, pedidos_excluidos: ped.length });
   }));
 
-  /** Condições de pagamento ativas, com os prazos e a forma padrão, para o editor gerar as parcelas */
+  /** Planos de pagamento ativos (cadastro do erp-vendas), com os prazos, a forma e a regra de vencimento: o editor gera as parcelas */
   router.get('/crm/condicoes-pagamento', rota(async (_req, res) => {
     const [rows] = await pool.query<any[]>(
-      'SELECT id, nome, prazos, forma_pagamento FROM crm_condicoes_pagamento WHERE empresa_id = ? AND ativo = 1 ORDER BY nome',
+      'SELECT id, nome, prazos, forma_pagamento, dia_fixo, dia_vencimento, carencia_dias, mesmo_dia FROM ven_planos_pagamento WHERE empresa_id = ? AND ativo = 1 ORDER BY nome',
       [empresaDa(res)],
     );
     res.json(rows);
