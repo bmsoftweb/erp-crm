@@ -659,7 +659,7 @@ export interface OpcoesPedido {
   extras?: number[];
 }
 
-/** Saldo disponível (quantidade − reservado) por produto na filial, somando lotes; localização virtual não conta (a regra do erp-estoque) */
+/** Saldo disponível (quantidade − reservado) por produto na filial, somando lotes; localização virtual ou de terceiros não conta (a regra do erp-estoque) */
 async function disponivelNaFilial(ids: number[], empresaId: string | number): Promise<Map<number, number>> {
   const r = new Map<number, number>();
   if (!ids.length) return r;
@@ -667,7 +667,7 @@ async function disponivelNaFilial(ids: number[], empresaId: string | number): Pr
     `SELECT l.produto_id, SUM(s.quantidade - s.reservado) AS disponivel
        FROM est_estoque_saldo s
        JOIN cad_produtos_lotes l ON l.id = s.lote_id
-       JOIN cad_produtos_localizacoes c ON c.id = s.localizacao_id AND c.empresa_id = ? AND c.tipo <> 'virtual'
+       JOIN cad_produtos_localizacoes c ON c.id = s.localizacao_id AND c.empresa_id = ? AND c.tipo NOT IN ('virtual', 'terceiros')
       WHERE l.produto_id IN (?)
       GROUP BY l.produto_id`,
     [empresaId, ids],

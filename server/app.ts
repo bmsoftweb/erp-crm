@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { pool, checkDbHealth } from './db.js';
 import { FILIAL_LIBERADA } from './erp.js';
+import { empresasComModulo, moduloLiberado, NAO_LIBERADO } from './moduloLiberado.js';
 import { createCrudRouter } from './crud.js';
 import { createCrmRouter } from './crm.js';
 import { createConfigRouter } from './config.js';
@@ -173,8 +174,12 @@ export function createApp() {
       }
     }
 
-    const filiais = await filiaisDoUsuario(Number(u.id));
-    if (!filiais.length) throw new ErroAcesso(403, 'Nenhuma empresa liberada para este usuário.');
+    const todas = await filiaisDoUsuario(Number(u.id));
+    if (!todas.length) throw new ErroAcesso(403, 'Nenhuma empresa liberada para este usuário.');
+    // Só as filiais com o módulo liberado no BM-Master
+    const comModulo = await empresasComModulo(Number(u.id), todas.map((f) => Number(f.id)));
+    const filiais = todas.filter((f) => comModulo.includes(Number(f.id)));
+    if (!filiais.length) throw new ErroAcesso(403, NAO_LIBERADO);
     return { id: Number(u.id), primeiroAcesso: senhaEmBranco, filiais };
   }
 
@@ -338,6 +343,7 @@ export function createApp() {
       if (!rows.length) {
         return res.status(401).json({ valida: false, error: 'Seu usuário foi desativado ou está sem empresa. Fale com o administrador.' });
       }
+      if (!(await moduloLiberado(usuarioId, Number(sessao.empresaId)))) return res.status(401).json({ valida: false, error: NAO_LIBERADO });
       res.locals.usuarioId = usuarioId;
       res.locals.usuario = rows[0];
       res.locals.empresaId = String(rows[0].empresa_id);
