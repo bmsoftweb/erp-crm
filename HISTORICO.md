@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.231 — 2026-12-07
+
+- Login: usuário de grupo com a edição Lite (marcada no BM-Master em Grupos, `sys_grupos.config.edicao`) não entra mais neste módulo e é avisado para usar o BM-ERP Lite. Grupo sem a marca entra como antes.
+
 ## 0.0.230 — 2026-11-30
 
 - Condições de pagamento: o cadastro passou para o erp-vendas (Cadastros › Planos de pagamento, tabela `ven_planos_pagamento`); o CRM só lê os planos.

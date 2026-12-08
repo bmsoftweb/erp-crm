@@ -8,10 +8,11 @@
  */
 import { pool } from './db.js';
 
-/** Filial (e) liberada para o usuário (u): as de sys_usuarios_empresas; sem nenhuma lá, só sys_usuarios.empresa_id */
+/** Filial (e) liberada para o usuário (u): as de sys_usuarios_empresas; sem nenhuma lá, só sys_usuarios.empresa_id. Grupo do BM-ERP Lite (edicao em sys_grupos.config) não usa o CRM */
 export const FILIAL_LIBERADA = `COALESCE(e.ativo, 1) = 1 AND (
      EXISTS (SELECT 1 FROM sys_usuarios_empresas ue WHERE ue.usuario_id = u.id AND ue.empresa_id = e.id)
-     OR (e.id = u.empresa_id AND NOT EXISTS (SELECT 1 FROM sys_usuarios_empresas ue WHERE ue.usuario_id = u.id)))`;
+     OR (e.id = u.empresa_id AND NOT EXISTS (SELECT 1 FROM sys_usuarios_empresas ue WHERE ue.usuario_id = u.id)))
+     AND NOT EXISTS (SELECT 1 FROM sys_grupos g WHERE g.id = e.grupo_id AND JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(g.config), g.config, '{}'), '$.edicao')) = 'lite')`;
 
 /** Lead = pessoa que não é cliente nem tem outro papel no ERP (fornecedor puro não entra no CRM) */
 export const PESSOA_DO_CRM = (p: string) =>
