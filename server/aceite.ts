@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Router, Request, Response } from 'express';
+import { acharBanco, comBanco } from './banco.js';
 import { pool } from './db.js';
 import { lerConfig } from './config.js';
 import { aprovarProposta, lerDocumento, registrarHistorico } from './crm.js';
@@ -122,6 +123,18 @@ export function createAceiteRouter() {
         res.status(err.status || 500).json({ error: err.status ? err.message : 'Não foi possível concluir agora. Tente de novo em instantes.' });
       }
     };
+
+  // Quem abre o link não tem login: o token da proposta diz em que banco ela está
+  router.use('/api/publico/propostas/:token', async (req: Request, res: Response, next) => {
+    try {
+      const t = req.params.token;
+      const banco = TOKEN_OK.test(t) ? await acharBanco(pool, 'SELECT 1 FROM crm_propostas WHERE aceite_token = ?', [t]) : undefined;
+      comBanco(banco, next);
+    } catch (err: any) {
+      console.error(`Aceite: ${err.message}`);
+      res.status(500).json({ error: 'Não foi possível concluir agora. Tente de novo em instantes.' });
+    }
+  });
 
   /** Dados da proposta para a tela do cliente (sem e-mail, telefone ou documento do cadastro) */
   router.get('/api/publico/propostas/:token', rota(async (req, res) => {

@@ -2,6 +2,12 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.233 — 2026-12-10
+
+- Banco do ERP por login (server/banco.ts, igual nos módulos) no login, na entrada pelo Master, no link público da proposta e na conexão da Google Agenda; caches por banco.
+- Leads dos formulários instantâneos da Meta (Instagram/Facebook) caem em crm_leads com a origem Instagram/Facebook, pelo webhook /api/webhooks/meta-leads (.env META_VERIFY_TOKEN, META_APP_SECRET, META_PAGE_TOKEN e META_LEADS_EMPRESA_ID).
+- Desenvolvimento: HMR do Vite na mesma porta do app.
+
 ## 0.0.232 — 2026-12-08
 
 - Acesso por módulo: o login, a entrada pelo BM-Master e a sessão já aberta conferem se o módulo está liberado para a empresa (`sys_empresas_modulos`, no BM-Master) e, para o operador, também para o usuário (`sys_usuarios_modulos`). Nada marcado = liberado; o super sempre entra.

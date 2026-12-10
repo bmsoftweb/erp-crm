@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { bancoAtual, comBanco } from './banco.js';
 import { pool } from './db.js';
 import { cifrar, decifrar } from './segredo.js';
 import { lerConfig, somenteAdmin } from './config.js';
@@ -88,10 +89,11 @@ async function token(params: Record<string, string>) {
 /** Access token por empresa, guardado enquanto vale (na Vercel, só durante a função) */
 const acessos = new Map<string, { token: string; ate: number }>();
 async function acesso(empresaId: string, e: Estado): Promise<string> {
-  const c = acessos.get(empresaId);
+  const chave = `${bancoAtual()}:${empresaId}`;
+  const c = acessos.get(chave);
   if (c && c.ate > Date.now()) return c.token;
   const t = await token({ grant_type: 'refresh_token', refresh_token: decifrar(e.refresh_token, 'Configurações › Google Agenda') });
-  acessos.set(empresaId, { token: t.access_token, ate: Date.now() + (t.expires_in - 60) * 1000 });
+  acessos.set(chave, { token: t.access_token, ate: Date.now() + (t.expires_in - 60) * 1000 });
   return t.access_token;
 }
 
@@ -500,7 +502,7 @@ export function createRetornoAgendaGoogleRouter(): Router {
       res.send(`<!doctype html><meta charset="utf-8"><title>Google Agenda</title><body style="font-family:sans-serif;padding:2rem">${msg}<p>Pode fechar esta janela.</p><script>setTimeout(()=>window.close(),2500)</script>`);
     try {
       if (req.query.error) return pagina('Conexão cancelada.');
-      let s: { e: string; o: string; t: number };
+      let s: { e: string; o: string; t: number; b?: string };
       try {
         s = JSON.parse(decifrar(String(req.query.state || ''), 'Google Agenda'));
       } catch {
@@ -510,14 +512,16 @@ export function createRetornoAgendaGoogleRouter(): Router {
       const t = await token({ grant_type: 'authorization_code', code: String(req.query.code || ''), redirect_uri: redirectUri(s.o) });
       if (!t.refresh_token) return pagina('O Google não devolveu a autorização permanente. Remova o acesso do CRM na conta Google e conecte de novo.');
       const empresaId = String(s.e);
-      // Reconectar (outra permissão, outra conta) mantém a agenda de destino escolhida, se ela ainda existir
-      const anterior: Estado | null = await lerConfig(empresaId, GRUPO, CHAVE);
-      const e: Estado = { refresh_token: cifrar(t.refresh_token), conta: '', conectado_em: new Date().toISOString(), destino: anterior?.destino ?? null };
-      acessos.set(empresaId, { token: t.access_token, ate: Date.now() + (t.expires_in - 60) * 1000 });
-      await carregarAgendas(empresaId, e);
-      e.conta = e.agendas?.find((a) => a.principal)?.nome || '';
-      await gravarEstado(empresaId, e);
-      pagina(`Google Agenda conectada${e.conta ? ` (${e.conta})` : ''}: ${e.agendas?.length ?? 0} agenda(s). Os eventos começam a virar atividades em até um minuto.`);
+      await comBanco(s.b, async () => {
+        // Reconectar (outra permissão, outra conta) mantém a agenda de destino escolhida, se ela ainda existir
+        const anterior: Estado | null = await lerConfig(empresaId, GRUPO, CHAVE);
+        const e: Estado = { refresh_token: cifrar(t.refresh_token), conta: '', conectado_em: new Date().toISOString(), destino: anterior?.destino ?? null };
+        acessos.set(`${bancoAtual()}:${empresaId}`, { token: t.access_token, ate: Date.now() + (t.expires_in - 60) * 1000 });
+        await carregarAgendas(empresaId, e);
+        e.conta = e.agendas?.find((a) => a.principal)?.nome || '';
+        await gravarEstado(empresaId, e);
+        pagina(`Google Agenda conectada${e.conta ? ` (${e.conta})` : ''}: ${e.agendas?.length ?? 0} agenda(s). Os eventos começam a virar atividades em até um minuto.`);
+      });
     } catch (err: any) {
       pagina(`Falha ao conectar: ${err.message}`);
     }
@@ -593,7 +597,7 @@ export function createAgendaGoogleRouter(): Router {
         scope: ESCOPO,
         access_type: 'offline',
         prompt: 'consent',
-        state: cifrar(JSON.stringify({ e: res.locals.empresaId, o: origem, t: Date.now() })),
+        state: cifrar(JSON.stringify({ e: res.locals.empresaId, o: origem, t: Date.now(), b: bancoAtual() })),
       });
       res.json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${q}` });
     } catch (err: any) {

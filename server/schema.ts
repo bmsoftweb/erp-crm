@@ -380,6 +380,7 @@ const ORIGENS_LEAD = [
   { value: 'whatsapp', label: 'WhatsApp' },
   { value: 'manual', label: 'Manual' },
   { value: 'importacao', label: 'Importação' },
+  { value: 'meta', label: 'Instagram/Facebook' },
 ];
 const CANAIS_PESQUISA = [
   { value: 'whatsapp', label: 'WhatsApp' },

@@ -3,6 +3,7 @@ import express, { NextFunction, Request, Response } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { pool, checkDbHealth } from './db.js';
+import { bancoDeQuemEntra, comBanco, lerRef, refBanco } from './banco.js';
 import { FILIAL_LIBERADA } from './erp.js';
 import { empresasComModulo, moduloLiberado, NAO_LIBERADO } from './moduloLiberado.js';
 import { createCrudRouter } from './crud.js';
@@ -29,13 +30,15 @@ import { createNotificacoesRouter } from './notificacoes.js';
 import { createConsultasRouter } from './consultas.js';
 import { createAgendaGoogleRouter, createRetornoAgendaGoogleRouter, sincronizarAgendas } from './agendaGoogle.js';
 import { createLeadsRouter } from './leads.js';
+import { createMetaLeadsRouter, ROTA_META_LEADS } from './metaLeads.js';
 import { createProspeccaoRouter } from './prospeccao.js';
 import { waitUntil } from '@vercel/functions';
 import { ehAdmin, lerPermissoes, prepararPermissoes } from './permissoes.js';
 import { PERFIS } from './schema.js';
 
 // ==========================================================
-// Sessão: token "usuarioId.empresaId.expiracao.assinatura" (HMAC-SHA256); a filial é escolhida no login
+// Sessão: token "usuarioId.empresaId.expiracao.assinatura" (HMAC-SHA256); a filial é escolhida no login.
+// Usuário de outro banco (server/banco.ts): usuarioId vai como "bmerp_999999:123"
 // ==========================================================
 const SEGREDO =
   process.env.SESSION_SECRET ||
@@ -46,18 +49,19 @@ const VALIDADE_MS = 30 * 24 * 60 * 60 * 1000;
 const assinar = (dados: string) => crypto.createHmac('sha256', SEGREDO).update(dados).digest('base64url');
 
 function emitirToken(usuarioId: number, empresaId: number): string {
-  const dados = `${usuarioId}.${empresaId}.${Date.now() + VALIDADE_MS}`;
+  const dados = `${refBanco(usuarioId)}.${empresaId}.${Date.now() + VALIDADE_MS}`;
   return `${dados}.${assinar(dados)}`;
 }
 
 /** Usuário e filial do token, ou null se inválido/expirado */
-function lerToken(token: string): { usuarioId: number; empresaId: number } | null {
+function lerToken(token: string): { usuarioId: number; empresaId: number; banco?: string } | null {
   const [id, empresa, exp, assinatura] = String(token || '').split('.');
   if (!id || !empresa || !exp || !assinatura) return null;
   const esperada = assinar(`${id}.${empresa}.${exp}`);
   if (esperada.length !== assinatura.length || !crypto.timingSafeEqual(Buffer.from(esperada), Buffer.from(assinatura))) return null;
   if (Number(exp) < Date.now()) return null;
-  return { usuarioId: Number(id), empresaId: Number(empresa) };
+  const ref = lerRef(id);
+  return { usuarioId: ref.id, banco: ref.banco, empresaId: Number(empresa) };
 }
 
 /** Validação de senha tolerante a bases legadas: bcrypt, texto puro, MD5, SHA-256 e SHA-1 */
@@ -142,7 +146,8 @@ export function createApp() {
   const jsonNormal = express.json({ limit: '2mb' });
   const jsonDocumentos = express.json({ limit: '25mb' });
   const comArquivo = /^\/api\/(contratos\/\d+\/documentos|whatsapp\/conversas\/\d+|jornada\/arquivos)$/;
-  app.use((req, res, next) => (comArquivo.test(req.path) ? jsonDocumentos : jsonNormal)(req, res, next));
+  // Webhook da Meta lê o corpo cru (a assinatura é sobre ele): server/metaLeads.ts
+  app.use((req, res, next) => (req.path === ROTA_META_LEADS ? next() : (comArquivo.test(req.path) ? jsonDocumentos : jsonNormal)(req, res, next)));
 
   // ==========================================================
   // 0. Login do ERP (sys_usuarios.login ou e-mail) + senha; com mais de uma filial, o usuário escolhe.
@@ -190,7 +195,7 @@ export function createApp() {
     return { token: emitirToken(usuarioId, Number(empresaId)), usuario: usuarioPublico(s), empresa: { id: String(s.empresa_id), nome: s.empresa_nome } };
   }
 
-  app.post('/api/login', async (req: Request, res: Response) => {
+  app.post('/api/login', bancoDeQuemEntra(pool), async (req: Request, res: Response) => {
     try {
       const { email, senha, empresa } = req.body || {};
       const a = await autenticar(email, senha);
@@ -223,7 +228,7 @@ export function createApp() {
    * na primeira liberada. Vai para /?master=1 com a sessão depois do "#" (não chega ao servidor nem aos logs; o
    * navegador a guarda e limpa o endereço: src/utils/origemMaster.ts). Em erro, volta para o Master com ?erro=.
    */
-  app.get('/api/entrar', async (req: Request, res: Response) => {
+  app.get('/api/entrar', bancoDeQuemEntra(pool), async (req: Request, res: Response) => {
     const volta = voltaDoMaster(req.query.volta);
     try {
       const credencial = Buffer.from(String(req.query.user || ''), 'base64').toString('utf8');
@@ -251,6 +256,9 @@ export function createApp() {
 
   // Aviso da D4Sign sobre as assinaturas (público: a D4Sign não tem sessão)
   app.use(createWebhookD4SignRouter());
+
+  // Leads dos formulários instantâneos da Meta (público: a assinatura do App confere o aviso)
+  app.use(createMetaLeadsRouter());
 
   // Aceite da proposta pelo link enviado ao cliente (público: o token do link identifica a proposta)
   app.use(createAceiteRouter());
@@ -333,10 +341,15 @@ export function createApp() {
   // ==========================================================
   // A filial vem do token assinado (escolhida no login) e é conferida a cada requisição:
   // usuário desativado ou sem acesso à filial perde o acesso na hora.
-  app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
-    const token = String(req.header('authorization') || '').replace(/^Bearer\s+/i, '');
-    const sessao = lerToken(token);
+  // Daqui em diante tudo roda no banco do usuário, que vem no token.
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    const sessao = lerToken(String(req.header('authorization') || '').replace(/^Bearer\s+/i, ''));
     if (!sessao) return res.status(401).json({ error: 'Sessão expirada. Entre novamente.' });
+    res.locals.sessao = sessao;
+    comBanco(sessao.banco, next);
+  });
+  app.use('/api', async (_req: Request, res: Response, next: NextFunction) => {
+    const { sessao } = res.locals;
     const { usuarioId } = sessao;
     try {
       const [rows] = await pool.query<any[]>(`${SQL_USUARIO_EMPRESA} AND u.id = ? LIMIT 1`, [sessao.empresaId, usuarioId]);
