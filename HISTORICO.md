@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.234 — 2026-12-10
+
+- Entrada automática: aceita `ir=/<tela>` e o CRM começa nessa aba (`?tela=`, `telaInicial` do `origemMaster`), para os cards de tela do organograma do Master.
+
 ## 0.0.233 — 2026-12-10
 
 - Banco do ERP por login (server/banco.ts, igual nos módulos) no login, na entrada pelo Master, no link público da proposta e na conexão da Google Agenda; caches por banco.

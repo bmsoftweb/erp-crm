@@ -7,6 +7,7 @@ import { CHAVE_TEMA } from './theme';
  * tema do Master e limpa o endereço. Ao Sair, fecha a aba do Master em vez de ir para o login (fecharNoMaster).
  */
 const CHAVE = 'bm_origem_master';
+const CHAVE_TELA = 'bm_tela_inicial';
 
 try {
   const url = new URL(window.location.href);
@@ -19,12 +20,29 @@ try {
       const bytes = Uint8Array.from(atob(sessao.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
       salvarSessao(JSON.parse(new TextDecoder().decode(bytes)) as Sessao, false);
     }
+    const tela = url.searchParams.get('tela');
+    // Cada entrada pelo Master troca a tela inicial (sem tela pedida, apaga a anterior)
+    if (tela && /^[a-z0-9_]{1,40}$/.test(tela)) sessionStorage.setItem(CHAVE_TELA, tela);
+    else sessionStorage.removeItem(CHAVE_TELA);
     url.searchParams.delete('master');
     url.searchParams.delete('tema');
+    url.searchParams.delete('tela');
     window.history.replaceState(window.history.state, '', url.pathname + url.search);
   }
 } catch {
   // sem storage ou sessão inválida: segue para o login
+}
+
+/**
+ * Opção do menu pedida pelo Master (card de tela do organograma: /api/entrar?ir=/<opção> → ?tela=<opção>): a tela
+ * começa nela; sem pedido, a padrão. Só lê (o React pode chamar o valor inicial duas vezes): quem troca é a entrada.
+ */
+export function telaInicial(padrao: string): string {
+  try {
+    return sessionStorage.getItem(CHAVE_TELA) || padrao;
+  } catch {
+    return padrao;
+  }
 }
 
 /**

@@ -47,7 +47,7 @@ import { BotaoPermissoes } from './components/PermissoesUsuario';
 import { ehAdmin, gruposDoMenu, podeAcessar, podeImportar, type ItemMenu } from './utils/menu';
 import { ThemeMode, getInitialTheme, applyTheme } from './utils/theme';
 import { Sessao, lerSessao, salvarSessao, limparSessao, atualizarSessao } from './utils/session';
-import { fecharNoMaster } from './utils/origemMaster';
+import { fecharNoMaster, telaInicial } from './utils/origemMaster';
 import { repetirConsulta } from './utils/intervalo';
 
 export default function App() {
@@ -74,7 +74,7 @@ export default function App() {
   // ----------------------------------------------------------
   // Navegação e estado geral
   // ----------------------------------------------------------
-  const [activeTab, setActiveTab] = useState<string>('kanban');
+  const [activeTab, setActiveTab] = useState<string>(() => telaInicial('kanban'));
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [resources, setResources] = useState<ResourceDef[]>([]);
   const [recordCounts, setRecordCounts] = useState<Record<string, number>>({});

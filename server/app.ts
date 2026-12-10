@@ -238,7 +238,9 @@ export function createApp() {
       const f = a.filiais.find((x) => x.id === String(req.query.e ?? '')) ?? a.filiais[0];
       const sessao = Buffer.from(JSON.stringify(await abrirSessao(a.id, f.id))).toString('base64url');
       const tema = req.query.tema === 'light' || req.query.tema === 'dark' ? `&tema=${req.query.tema}` : '';
-      res.redirect(302, `/?master=1${tema}#sessao=${sessao}`);
+      // ir=/<opção do menu> (card de tela do organograma do Master): abre direto nela (src/utils/origemMaster.ts)
+      const tela = /^\/([a-z0-9_]{1,40})$/.exec(String(req.query.ir ?? ''))?.[1];
+      res.redirect(302, `/?master=1${tema}${tela ? `&tela=${tela}` : ''}#sessao=${sessao}`);
     } catch (err: any) {
       const mensagem = err instanceof ErroAcesso ? err.message : 'Erro ao entrar no CRM. Tente novamente.';
       if (!(err instanceof ErroAcesso)) console.error('Entrada pelo Master:', err);
