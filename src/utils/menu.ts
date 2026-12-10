@@ -133,9 +133,18 @@ export function ehAdmin(usuario: { tipo?: string } | null | undefined): boolean 
 /** Importação de dados (do BM e de arquivo): só gerente e administrador (mesma regra em server/permissoes.ts) */
 export const podeImportar = (usuario: Usuario | null): boolean => ehAdmin(usuario) || usuario?.tipo === 'gerente';
 
+/** Opções do catálogo do BM-Master para o CRM (TELAS_MODULOS.CRM): só estas o perfil do Master esconde */
+const CATALOGO_MASTER = [
+  'dashboard', 'kanban', 'atividades', 'conversas', 'negocios', 'historico_interacoes', 'propostas', 'pedidos', 'contratos',
+  'prospeccao', 'consultas', 'avaliacoes', 'leads', 'campanhas', 'vendas_produtos', 'empresas', 'pessoas', 'departamentos',
+  'templates', 'segmentos', 'produtos', 'produtos_grupos', 'funis', 'configuracoes',
+];
+
 /** O usuário acessa a opção: administrador acessa tudo; sem permissões gravadas, também */
 export function podeAcessar(usuario: Usuario | null, id: string): boolean {
   if (!usuario) return false;
+  // Perfil do Master (sys_perfis.acessos): opção do catálogo fora da lista fica bloqueada
+  if (usuario.opcoes && CATALOGO_MASTER.includes(id) && !usuario.opcoes.includes('/' + id)) return false;
   if (SO_ADMIN.includes(id)) return ehAdmin(usuario);
   if (ehAdmin(usuario) || !Array.isArray(usuario.permissoes)) return true;
   return usuario.permissoes.includes(id);

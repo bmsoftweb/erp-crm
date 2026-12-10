@@ -131,6 +131,8 @@ export interface Usuario {
   tipo?: 'super' | 'admin' | 'gerente' | 'supervisor' | 'client' | 'funcionario';
   /** Opções do menu que acessa (ids de utils/menu.ts); null = todas. Administrador acessa tudo */
   permissoes?: string[] | null;
+  /** Opções do menu liberadas pelo perfil do BM-Master (chaves '/<opção>'); null = todas */
+  opcoes?: string[] | null;
 }
 
 /** Chave primária: INT AUTO_INCREMENT (chega como número do servidor) */

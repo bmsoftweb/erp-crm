@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.235 — 2026-12-10
+
+- Menu e acesso pelo perfil do BM-Master (perfis por grupo): o operador só vê e abre as opções do menu que o perfil libera; sem o módulo no perfil, não entra.
+
 ## 0.0.234 — 2026-12-10
 
 - Entrada automática: aceita `ir=/<tela>` e o CRM começa nessa aba (`?tela=`, `telaInicial` do `origemMaster`), para os cards de tela do organograma do Master.

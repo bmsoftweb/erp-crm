@@ -5,7 +5,7 @@ import bcrypt from 'bcryptjs';
 import { pool, checkDbHealth } from './db.js';
 import { bancoDeQuemEntra, comBanco, lerRef, refBanco } from './banco.js';
 import { FILIAL_LIBERADA } from './erp.js';
-import { empresasComModulo, moduloLiberado, NAO_LIBERADO } from './moduloLiberado.js';
+import { empresasComModulo, moduloLiberado, NAO_LIBERADO, opcoesDoPerfil } from './moduloLiberado.js';
 import { createCrudRouter } from './crud.js';
 import { createCrmRouter } from './crm.js';
 import { createConfigRouter } from './config.js';
@@ -192,7 +192,7 @@ export function createApp() {
   async function abrirSessao(usuarioId: number, empresaId: string) {
     const [rows] = await pool.query<any[]>(`${SQL_USUARIO_EMPRESA} AND u.id = ? LIMIT 1`, [empresaId, usuarioId]);
     const s = rows[0];
-    return { token: emitirToken(usuarioId, Number(empresaId)), usuario: usuarioPublico(s), empresa: { id: String(s.empresa_id), nome: s.empresa_nome } };
+    return { token: emitirToken(usuarioId, Number(empresaId)), usuario: { ...usuarioPublico(s), opcoes: await opcoesDoPerfil(usuarioId) }, empresa: { id: String(s.empresa_id), nome: s.empresa_nome } };
   }
 
   app.post('/api/login', bancoDeQuemEntra(pool), async (req: Request, res: Response) => {
@@ -370,9 +370,10 @@ export function createApp() {
   });
 
   /** Revalidação da sessão guardada no navegador (a checagem em si é o middleware acima) */
-  app.get('/api/sessao', (_req: Request, res: Response) => {
+  app.get('/api/sessao', async (_req: Request, res: Response) => {
     const u = res.locals.usuario;
-    res.json({ valida: true, usuario: usuarioPublico(u), empresa: { id: String(u.empresa_id), nome: u.empresa_nome } });
+    // opcoes: opções do menu liberadas pelo perfil do BM-Master (null = todas)
+    res.json({ valida: true, usuario: { ...usuarioPublico(u), opcoes: await opcoesDoPerfil(res.locals.usuarioId).catch(() => null) }, empresa: { id: String(u.empresa_id), nome: u.empresa_nome } });
   });
 
   /** Troca da própria senha (ícone ao lado do nome, no menu): confere a atual antes */
