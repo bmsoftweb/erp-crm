@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.236 — 2026-12-10
+
+- Perfil do BM-Master sem nenhuma opção do CRM liberada: aviso "Nenhuma opção deste módulo liberada para o seu perfil." no lugar da tela (antes ficava em branco).
+
 ## 0.0.235 — 2026-12-10
 
 - Menu e acesso pelo perfil do BM-Master (perfis por grupo): o operador só vê e abre as opções do menu que o perfil libera; sem o módulo no perfil, não entra.

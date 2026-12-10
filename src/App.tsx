@@ -429,9 +429,15 @@ export default function App() {
     ? [activeResource.label, activeResource.description]
     : TITULOS[activeTab] || ['BM-CRM', ''];
 
+  /** Perfil do Master sem nenhuma opção do menu liberada neste módulo */
+  const semOpcao =
+    Boolean(sessao?.usuario?.opcoes) && resources.length > 0 && !gruposDoMenu(resources).some((g) => g.itens.some((i) => podeAcessar(sessao?.usuario ?? null, i.id)));
+
   /** Conteúdo de uma tela; as telas abertas recentemente ficam montadas (escondidas) para voltar no ponto em que parou */
   const conteudoTela = (tela: string) =>
-    // Campanhas: os não respondidos em cima da lista (só quando houver)
+    semOpcao ? (
+      <main className="flex-1 flex items-center justify-center p-8 text-sm text-stone-500 dark:text-stone-400">Nenhuma opção deste módulo liberada para o seu perfil.</main>
+    ) : // Campanhas: os não respondidos em cima da lista (só quando houver)
     tela === 'campanhas' ? (
       <>
         <NaoRespondidos refreshToken={refreshToken + (voltas.campanhas ?? 0)} onConversa={(telefone) => pedirConversa({ telefone })} />
