@@ -58,13 +58,15 @@ const enviar = (method: string, url: string, corpo?: unknown) =>
 // Autenticação e preferências
 // ------------------------------------------------------------
 /** Login do ERP; com mais de uma filial liberada e nenhuma escolhida, volta escolherEmpresa e a lista */
-export async function login(payload: { email: string; senha: string; empresa?: string }): Promise<{
+export async function login(payload: { email: string; senha?: string; lembrete?: string; empresa?: string }): Promise<{
   success: boolean;
   primeiroAcesso?: boolean;
   message?: string;
   token: string;
   usuario: Usuario;
   empresa: EmpresaSessao;
+  /** A senha digitada, cifrada pelo servidor: o navegador a guarda para o próximo login */
+  lembrete?: string;
   escolherEmpresa?: boolean;
   filiais?: { id: string; nome: string }[];
 }> {

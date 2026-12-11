@@ -53,6 +53,28 @@ function emitirToken(usuarioId: number, empresaId: number): string {
   return `${dados}.${assinar(dados)}`;
 }
 
+/** Senha lembrada no navegador (o navegador embutido não tem cofre): a senha cifrada aqui, presa ao login */
+const CHAVE_LEMBRETE = crypto.createHash('sha256').update(`crmweb-lembrete:${SEGREDO}`).digest();
+function cifrarLembrete(login: string, senha: string): string {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', CHAVE_LEMBRETE, iv);
+  const dados = Buffer.concat([c.update(`lembrete:${login.trim().toLowerCase()}:${senha}`, 'utf8'), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), dados]).toString('base64url');
+}
+/** A senha do lembrete, se ele for deste login; senão null */
+function abrirLembrete(login: string, lembrete: string): string | null {
+  try {
+    const b = Buffer.from(lembrete, 'base64url');
+    const d = crypto.createDecipheriv('aes-256-gcm', CHAVE_LEMBRETE, b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28));
+    const t = Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
+    const prefixo = `lembrete:${login.trim().toLowerCase()}:`;
+    return t.startsWith(prefixo) ? t.slice(prefixo.length) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Usuário e filial do token, ou null se inválido/expirado */
 function lerToken(token: string): { usuarioId: number; empresaId: number; banco?: string } | null {
   const [id, empresa, exp, assinatura] = String(token || '').split('.');
@@ -197,7 +219,11 @@ export function createApp() {
 
   app.post('/api/login', bancoDeQuemEntra(pool), async (req: Request, res: Response) => {
     try {
-      const { email, senha, empresa } = req.body || {};
+      const { email, empresa } = req.body || {};
+      // lembrete: a senha lembrada no navegador, no lugar da digitada
+      const lembrete = typeof req.body?.lembrete === 'string' ? req.body.lembrete : '';
+      const senha = lembrete ? abrirLembrete(String(email || ''), lembrete) : req.body?.senha;
+      if (senha === null) throw new ErroAcesso(401, 'A senha lembrada não vale mais: digite a senha.');
       const a = await autenticar(email, senha);
 
       // Filial: a escolhida na tela, ou a única liberada; com várias e nenhuma escolhida, a tela pergunta
@@ -213,6 +239,7 @@ export function createApp() {
         primeiroAcesso: a.primeiroAcesso,
         message: a.primeiroAcesso ? 'Primeiro acesso: sua senha foi registrada e criptografada com bcrypt.' : undefined,
         ...(await abrirSessao(a.id, escolhida.id)),
+        lembrete: cifrarLembrete(String(email), typeof senha === 'string' ? senha : ''),
       });
     } catch (err: any) {
       if (err instanceof ErroAcesso) return res.status(err.status).json({ success: false, error: err.message });

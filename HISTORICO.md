@@ -2,6 +2,11 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.237 — 2026-12-10
+
+- Login: "Manter Conectado" (sessão de 30 dias, até Sair), o último usuário já preenchido e a senha lembrada cifrada pelo servidor (o campo mostra só pontinhos; senha trocada pede de novo). Campos que o navegador reconhece para salvar a senha.
+- Saiu o "Lembrar neste dispositivo" (guardava a senha só em base64).
+
 ## 0.0.236 — 2026-12-10
 
 - Perfil do BM-Master sem nenhuma opção do CRM liberada: aviso "Nenhuma opção deste módulo liberada para o seu perfil." no lugar da tela (antes ficava em branco).

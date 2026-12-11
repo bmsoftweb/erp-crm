@@ -1,18 +1,15 @@
 import { EmpresaSessao, Usuario } from '../types';
 
 /**
- * Sessão do CRM e opção "Lembrar neste dispositivo".
+ * Sessão do CRM e opção "Manter Conectado".
  *
- * - Marcada: a sessão fica no localStorage (sobrevive ao fechar o navegador) e o
- *   e-mail é guardado para vir preenchido no próximo login.
- * - Desmarcada: a sessão fica no sessionStorage (termina ao fechar o navegador).
+ * - Ligada: a sessão fica no localStorage (sobrevive ao fechar o navegador; o token vale 30 dias).
+ * - Desligada: a sessão fica no sessionStorage (termina ao fechar o navegador).
  *
- * A sessão guarda só o token assinado pelo servidor. Com "Lembrar" marcado, o
- * e-mail e a senha também ficam neste navegador (ver lerLembrete/salvarLembrete).
+ * A sessão guarda só o token assinado pelo servidor. A senha lembrada é outra coisa (lembreteDe/guardarLembrete).
  */
 
 const SESSAO = 'crmweb_sessao';
-const LEMBRETE = 'crmweb_lembrar_email';
 
 export interface Sessao {
   usuario: Usuario;
@@ -58,37 +55,41 @@ export function limparSessao() {
   }, undefined);
 }
 
+/** Última escolha do "Manter Conectado" (o toggle do login começa nela) */
+const CHAVE_MANTER = 'crm_manter';
+
+export const manterConectado = () => seguro(() => localStorage.getItem(CHAVE_MANTER) === '1', false);
+
+export function escolherManter(v: boolean) {
+  seguro(() => localStorage.setItem(CHAVE_MANTER, v ? '1' : '0'), undefined);
+}
+
+/** Último usuário que entrou neste navegador: o login já vem com ele (o navegador embutido não guarda senhas) */
+const CHAVE_LOGIN = 'crm_ultimo_login';
+
+export const ultimoLogin = () => seguro(() => localStorage.getItem(CHAVE_LOGIN) || '', '');
+
+export function guardarLogin(login: string) {
+  seguro(() => localStorage.setItem(CHAVE_LOGIN, login), undefined);
+}
+
 /**
- * Último acesso com "Lembrar neste dispositivo" marcado: e-mail e senha.
- *
- * ATENÇÃO: a senha fica no localStorage deste navegador. O base64 só evita que ela
- * apareça legível de relance nas ferramentas do navegador — NÃO é criptografia: quem
- * tiver acesso ao computador (ou a uma extensão) consegue ler. Desmarcar a opção,
- * ou entrar com ela desmarcada, apaga o que estava guardado.
+ * Senha lembrada: o que o servidor devolve no login (a senha cifrada por ele, presa ao login). Não se lê aqui; o login
+ * manda isto no lugar da senha. Some ao entrar com outra senha ou quando o servidor recusar.
  */
-export interface Lembrete {
-  email: string;
-  senha: string;
-}
+const CHAVE_LEMBRETE = 'crm_lembrete';
 
-export function lerLembrete(): Lembrete | null {
-  return seguro(() => {
-    const bruto = localStorage.getItem(LEMBRETE);
-    if (!bruto) return null;
-    // Formato antigo: só o e-mail, em texto puro
-    if (!bruto.startsWith('{')) return { email: bruto, senha: '' };
-    const l = JSON.parse(bruto) as { email?: string; senha?: string };
-    return { email: String(l.email || ''), senha: l.senha ? decodeURIComponent(escape(atob(l.senha))) : '' };
-  }, null);
-}
+export const lembreteDe = (login: string): string =>
+  seguro(() => {
+    const l = JSON.parse(localStorage.getItem(CHAVE_LEMBRETE) || 'null') as { login: string; lembrete: string } | null;
+    return l && l.login === login.trim().toLowerCase() ? l.lembrete : '';
+  }, '');
 
-export function salvarLembrete(email: string, senha: string) {
-  seguro(
-    () => localStorage.setItem(LEMBRETE, JSON.stringify({ email, senha: senha ? btoa(unescape(encodeURIComponent(senha))) : '' })),
-    undefined,
-  );
-}
-
-export function limparLembrete() {
-  seguro(() => localStorage.removeItem(LEMBRETE), undefined);
+export function guardarLembrete(login: string, lembrete: string | null) {
+  seguro(() => {
+    if (lembrete) localStorage.setItem(CHAVE_LEMBRETE, JSON.stringify({ login: login.trim().toLowerCase(), lembrete }));
+    else localStorage.removeItem(CHAVE_LEMBRETE);
+    // Versão antiga: e-mail e senha só em base64 (não é cifra)
+    localStorage.removeItem('crmweb_lembrar_email');
+  }, undefined);
 }
