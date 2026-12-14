@@ -153,7 +153,7 @@ function validateRequired(resource: ResourceDef, payload: Record<string, any>, i
 export function friendlyDbError(err: any, labelSingular = 'registro'): string {
   switch (err?.code) {
     case 'ER_DUP_ENTRY':
-      if (/uk_produtos_empresa_sku/.test(err.sqlMessage || '')) return 'Já existe um produto com este SKU nesta empresa.';
+      if (/uk_produtos_empresa_sku|uk_cad_produtos_sku/.test(err.sqlMessage || '')) return 'Já existe um produto com este SKU nesta empresa.';
       if (/uk_segmentos_empresa_nome/.test(err.sqlMessage || '')) return 'Já existe um segmento com este nome nesta empresa.';
       return `Já existe um registro de ${labelSingular} com esse valor único (${err.sqlMessage?.match(/for key '(.+?)'/)?.[1] || 'chave duplicada'}).`;
     case 'ER_ROW_IS_REFERENCED_2':
@@ -494,9 +494,11 @@ export function createCrudRouter() {
       const fotosProduto = resource.name === 'produtos' ? payload.fotos : undefined;
       if (resource.name === 'produtos') delete payload.fotos;
       const gravar = paraColunas(resource, payload);
+      // SKU digitado no pré-cadastro; em branco, o automático depois do INSERT (precisa do id)
+      const skuDigitado = resource.name === 'produtos' ? String(gravar.sku ?? '').trim() : '';
       if (resource.name === 'produtos') {
         // Categoria e marca têm padrão 0 no banco, que quebra a chave estrangeira: sem valor vai null, como no Estoque
-        Object.assign(gravar, { grupo_id: await grupoDaFilial(empresaId), sku: `tmp-${randomUUID()}`, ativo: 0, pre_cadastro: 1, crm_pre_cadastro: 1 });
+        Object.assign(gravar, { grupo_id: await grupoDaFilial(empresaId), sku: skuDigitado || `tmp-${randomUUID()}`, ativo: 0, pre_cadastro: 1, crm_pre_cadastro: 1 });
         gravar.categoria_id ??= null;
         gravar.marca_id = null;
       }
@@ -509,7 +511,7 @@ export function createCrudRouter() {
       const newId = String(result.insertId);
       if (resource.name === 'produtos') {
         // SKU automático igual ao do Estoque
-        await pool.query('UPDATE cad_produtos SET sku = ? WHERE id = ?', [`SKU-${newId.padStart(6, '0')}`, newId]);
+        if (!skuDigitado) await pool.query('UPDATE cad_produtos SET sku = ? WHERE id = ?', [`SKU-${newId.padStart(6, '0')}`, newId]);
         if (fotosProduto) await gravarFotos(newId, fotosProduto);
       }
       await aposGravar(resource.name, newId, [], pool, Number(res.locals.usuarioId) || null);
@@ -539,6 +541,8 @@ export function createCrudRouter() {
         const [pr] = await pool.query<any[]>(`SELECT t.crm_pre_cadastro FROM cad_produtos t WHERE ${resource.scopeSql} AND t.id = ?`, [empresaId, req.params.id]);
         if (!pr.length) return res.status(404).json({ error: 'Produto não encontrado.' });
         if (Number(pr[0].crm_pre_cadastro) !== 1) for (const k of Object.keys(payload)) if (!['nome_proposta', 'fotos'].includes(k)) delete payload[k];
+        // SKU apagado no pré-cadastro: volta o automático
+        if ('codigo_sku' in payload) payload.codigo_sku = String(payload.codigo_sku ?? '').trim() || `SKU-${String(req.params.id).padStart(6, '0')}`;
       }
       validateRequired(resource, payload, true);
       await validarVinculos(resource, payload, empresaId);

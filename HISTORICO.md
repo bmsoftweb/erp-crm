@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.241 — 2026-12-14
+
+- Produtos: SKU digitado no pré-cadastro (Novo e edição); em branco continua automático (SKU-000123). SKU repetido no grupo avisa "Já existe um produto com este SKU nesta empresa."
+
 ## 0.0.240 — 2026-12-14
 
 - Produtos: ação Clonar na lista. A cópia nasce como pré-cadastro do CRM (só para propostas, inativa no ERP), com o nome seguido de "(cópia)", SKU novo e sem fotos, e abre para editar.
