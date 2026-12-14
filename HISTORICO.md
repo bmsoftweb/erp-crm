@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.240 — 2026-12-14
+
+- Produtos: ação Clonar na lista. A cópia nasce como pré-cadastro do CRM (só para propostas, inativa no ERP), com o nome seguido de "(cópia)", SKU novo e sem fotos, e abre para editar.
+
 ## 0.0.239 — 2026-12-14
 
 - Produtos: botão Novo faz um pré-cadastro só para propostas (nome, grupo, preço, unidade, descrição, serviço e fotos; SKU automático como no Estoque). Fica inativo no ERP (cad_produtos.crm_pre_cadastro = 1) e só ele tem esses campos editáveis no CRM; nos produtos do ERP continuam só o Nome na Proposta e as fotos.

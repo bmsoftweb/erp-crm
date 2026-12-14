@@ -259,7 +259,7 @@ export const novaVersaoProposta = (id: Id): Promise<{ id: string }> =>
  * Devolve o registro novo no formato da linha da lista, para abrir na aba de edição.
  */
 export const clonarDocumento = (
-  tipo: 'propostas' | 'pedidos',
+  tipo: 'propostas' | 'pedidos' | 'produtos',
   id: Id,
 ): Promise<{ id: number; numero_proposta?: number; numero_pedido?: number; titulo?: string }> =>
   enviar('POST', `/api/crm/${tipo}/${encodeURIComponent(String(id))}/clonar`);

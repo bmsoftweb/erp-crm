@@ -30,8 +30,9 @@ const TEXTOS = {
   },
   produtos: {
     nome: 'o produto',
-    descricao: 'Cria um produto novo com os mesmos dados',
-    mensagem: 'Será criado um produto novo com o nome seguido de "(cópia)", o mesmo preço, unidade e descrição. SKU e fotos ficam em branco. O original não muda.',
+    descricao: 'Cria um pré-cadastro (só para propostas) com os mesmos dados',
+    mensagem:
+      'Será criado um pré-cadastro, só para propostas, com o nome seguido de "(cópia)" e o mesmo grupo, preço, unidade e descrição. O SKU é novo e as fotos ficam em branco. O original não muda. O pré-cadastro entra no Estoque quando uma proposta com ele for aceita.',
   },
 };
 

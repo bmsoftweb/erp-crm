@@ -590,6 +590,10 @@ export default function App() {
                       />
                     </>
                   )
+                : activeResource.name === 'produtos'
+                  ? (row, { abrir, recarregar }) => (
+                      <BotaoClonar tipo="produtos" registro={row} onAbrir={abrir} onRecarregar={recarregar} onToast={showToast} />
+                    )
                 : activeResource.name === 'leads'
                   ? (row, { recarregar }) => <ConverterLead registro={row} onConvertido={recarregar} onToast={showToast} />
                 : activeResource.name === 'contratos'

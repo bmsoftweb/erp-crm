@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { randomUUID } from 'node:crypto';
 import { pool } from './db.js';
 import { aposGravar, sincronizarNegocio } from './regras.js';
 import { ehAdmin, exigirAcesso } from './permissoes.js';
@@ -904,6 +905,32 @@ ${link}` : mensagem;
       [empresaDa(res)],
     );
     res.json(rows);
+  }));
+
+  /**
+   * Clonar produto (do ERP ou pré-cadastro): a cópia nasce como pré-cadastro do CRM, só para propostas (inativa no ERP),
+   * com nome "(cópia)", SKU novo e sem fotos (a foto no Blob é da original: apagar na cópia a tiraria dela também)
+   */
+  router.post('/crm/produtos/:id/clonar', rota(async (req, res) => {
+    exigirAcesso(res, 'produtos', 'Produtos');
+    const emp = empresaDa(res);
+    const [o] = await pool.query<any[]>(`SELECT t.* FROM cad_produtos t WHERE ${DO_GRUPO('t.grupo_id')} AND t.id = ?`, [emp, req.params.id]);
+    if (!o.length) throw erro(404, 'Produto não encontrado.');
+    const p = o[0];
+    const nome = `${String(p.nome).slice(0, 191)} (cópia)`;
+    const id = await transacao(async (conn) => {
+      const [r] = await conn.query(
+        `INSERT INTO cad_produtos (grupo_id, sku, nome, nome_proposta, descricao, categoria_id, marca_id, unidade_id, preco_venda, servico,
+                                   ativo, pre_cadastro, crm_pre_cadastro)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, 1)`,
+        [p.grupo_id, `tmp-${randomUUID()}`, nome, p.nome_proposta, p.descricao, p.categoria_id || null, p.marca_id || null, p.unidade_id, p.preco_venda, p.servico],
+      );
+      const novo = Number(r.insertId);
+      // SKU automático igual ao do Estoque
+      await conn.query('UPDATE cad_produtos SET sku = ? WHERE id = ?', [`SKU-${String(novo).padStart(6, '0')}`, novo]);
+      return novo;
+    });
+    res.json({ success: true, id, nome });
   }));
 
   router.get('/crm/produtos', rota(async (req, res) => {
