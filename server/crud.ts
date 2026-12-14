@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
+import { randomUUID } from 'node:crypto';
 import { pool } from './db.js';
 import { gravarLogo, grupoDaFilial, USUARIOS_FILIAL } from './erp.js';
 import { FieldDef, ResourceDef, RESOURCES, getResource, writableFields, columnNames, colunaSql, apelidos, paraColunas } from './schema.js';
@@ -489,7 +490,16 @@ export function createCrudRouter() {
         if (!payload.proprietario_id) payload.proprietario_id = res.locals.usuario.id;
       }
 
+      // Produto: pré-cadastro do CRM, só para propostas (inativo no ERP até a proposta ser aceita); fotos em tabela própria
+      const fotosProduto = resource.name === 'produtos' ? payload.fotos : undefined;
+      if (resource.name === 'produtos') delete payload.fotos;
       const gravar = paraColunas(resource, payload);
+      if (resource.name === 'produtos') {
+        // Categoria e marca têm padrão 0 no banco, que quebra a chave estrangeira: sem valor vai null, como no Estoque
+        Object.assign(gravar, { grupo_id: await grupoDaFilial(empresaId), sku: `tmp-${randomUUID()}`, ativo: 0, pre_cadastro: 1, crm_pre_cadastro: 1 });
+        gravar.categoria_id ??= null;
+        gravar.marca_id = null;
+      }
       const cols = Object.keys(gravar);
       const [result] = await pool.query<any>(
         `INSERT INTO ${resource.table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
@@ -497,6 +507,11 @@ export function createCrudRouter() {
       );
 
       const newId = String(result.insertId);
+      if (resource.name === 'produtos') {
+        // SKU automático igual ao do Estoque
+        await pool.query('UPDATE cad_produtos SET sku = ? WHERE id = ?', [`SKU-${newId.padStart(6, '0')}`, newId]);
+        if (fotosProduto) await gravarFotos(newId, fotosProduto);
+      }
       await aposGravar(resource.name, newId, [], pool, Number(res.locals.usuarioId) || null);
       if (filhos) await filhos(newId);
       const aviso = resource.name === 'campanhas' ? await (await import('./campanhas.js')).gerarDisparosAoGravar(newId, empresaId) : null;
@@ -519,6 +534,12 @@ export function createCrudRouter() {
 
       const empresaId = empresaDa(res);
       const payload = buildWritePayload(resource, req.body || {}, true);
+      // Produto já no ERP: daqui só o nome na proposta e as fotos (o resto só muda no pré-cadastro do CRM)
+      if (resource.name === 'produtos') {
+        const [pr] = await pool.query<any[]>(`SELECT t.crm_pre_cadastro FROM cad_produtos t WHERE ${resource.scopeSql} AND t.id = ?`, [empresaId, req.params.id]);
+        if (!pr.length) return res.status(404).json({ error: 'Produto não encontrado.' });
+        if (Number(pr[0].crm_pre_cadastro) !== 1) for (const k of Object.keys(payload)) if (!['nome_proposta', 'fotos'].includes(k)) delete payload[k];
+      }
       validateRequired(resource, payload, true);
       await validarVinculos(resource, payload, empresaId);
       await antesDeGravar(resource.name, payload, empresaId);

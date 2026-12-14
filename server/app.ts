@@ -3,7 +3,7 @@ import express, { NextFunction, Request, Response } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { pool, checkDbHealth } from './db.js';
-import { bancoDeQuemEntra, comBanco, lerRef, refBanco } from './banco.js';
+import { bancoAtual, bancoDeQuemEntra, comBanco, lerRef, refBanco } from './banco.js';
 import { FILIAL_LIBERADA } from './erp.js';
 import { empresasComModulo, moduloLiberado, NAO_LIBERADO, opcoesDoPerfil } from './moduloLiberado.js';
 import { createCrudRouter } from './crud.js';
@@ -401,6 +401,17 @@ export function createApp() {
     const u = res.locals.usuario;
     // opcoes: opções do menu liberadas pelo perfil do BM-Master (null = todas)
     res.json({ valida: true, usuario: { ...usuarioPublico(u), opcoes: await opcoesDoPerfil(res.locals.usuarioId).catch(() => null) }, empresa: { id: String(u.empresa_id), nome: u.empresa_nome } });
+  });
+
+  /** Barra de status do pé da tela (como nos outros módulos): base, grupo, filial e login */
+  app.get('/api/rodape', async (_req: Request, res: Response) => {
+    try {
+      const u = res.locals.usuario;
+      const [g] = await pool.query<any[]>('SELECT g.nome FROM sys_empresas e JOIN sys_grupos g ON g.id = e.grupo_id WHERE e.id = ?', [u.empresa_id]);
+      res.json({ base: bancoAtual(), grupo: g[0]?.nome ?? null, empresa: u.empresa_nome ?? null, usuario: u.login ?? null });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   /** Troca da própria senha (ícone ao lado do nome, no menu): confere a atual antes */

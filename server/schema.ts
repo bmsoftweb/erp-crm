@@ -403,6 +403,8 @@ const SITUACOES_ITEM_PESQUISA = [
 ];
 
 const ID: FieldDef = { name: 'id', label: 'ID', type: 'number', readOnly: true, width: 'xs' };
+/** Produto: o campo só se altera no pré-cadastro do CRM (na inclusão o campo de controle não vem, então fica liberado) */
+const SO_PRE_CADASTRO = { field: 'pre_cadastro_crm', equals: 'Não' };
 
 const itensFields = (fk: string, label: string, ref: string): FieldDef[] => [
   ID,
@@ -1363,21 +1365,22 @@ export const RESOURCES: ResourceDef[] = [
     ],
   },
   {
-    // Cadastro de produtos do ERP (cad_produtos, do grupo de empresas da filial; serviço = servico 1). Inclusão, exclusão
-    // e os dados fiscais ficam no ERP; aqui só o nome na proposta e as fotos (cad_produtos_imagens)
+    // Cadastro de produtos do ERP (cad_produtos, do grupo de empresas da filial; serviço = servico 1). Exclusão e os dados
+    // fiscais ficam no ERP; aqui o nome na proposta e as fotos (cad_produtos_imagens). O Novo faz um pré-cadastro
+    // (crm_pre_cadastro = 1, inativo no ERP) só para propostas: nome, grupo, preço e unidade só mudam enquanto ele for pré-cadastro
     name: 'produtos',
     table: 'cad_produtos',
     scopeSql: DO_GRUPO('t.grupo_id'),
     label: 'Produtos',
     labelSingular: 'Produto',
-    description: 'Produtos e serviços do ERP, com o preço de venda',
+    description: 'Produtos e serviços do ERP, com o preço de venda. O Novo faz um pré-cadastro, só para propostas',
     icon: 'Package',
     group: 'cadastros',
     pk: ['id'],
     autoIncrement: true,
     labelField: 'nome',
     defaultSort: { field: 'grupo_id', dir: 'asc' }, // sem grupo no fim; no grupo, pelo nome
-    canCreate: false,
+    canCreate: true,
     canUpdate: true,
     canDelete: false,
     fields: [
@@ -1387,18 +1390,31 @@ export const RESOURCES: ResourceDef[] = [
         name: 'grupo_id',
         label: 'Grupo',
         type: 'text',
-        readOnly: true,
         listed: true,
+        disabledWhen: SO_PRE_CADASTRO,
         filterable: true,
         coluna: 'categoria_id',
         ref: { resource: 'produtos_grupos', labelField: 'nome' },
         hint: 'Categoria do ERP. Na proposta/pedido impresso "resumido", os produtos do mesmo grupo saem numa linha só, com o nome do grupo e o valor somado',
       },
       { name: 'codigo_sku', label: 'SKU', type: 'text', readOnly: true, listed: true, searchable: true, width: 'sm', coluna: 'sku' },
-      { name: 'nome', label: 'Nome', type: 'text', readOnly: true, listed: true, searchable: true },
+      { name: 'nome', label: 'Nome', type: 'text', required: true, listed: true, searchable: true, maxLength: 200, disabledWhen: SO_PRE_CADASTRO },
+      {
+        name: 'pre_cadastro_crm',
+        label: 'Pré-cadastro',
+        type: 'text',
+        readOnly: true,
+        mostrarNaEdicao: true,
+        listed: true,
+        filterable: true,
+        width: 'xs',
+        sql: "IF(t.crm_pre_cadastro = 1, 'Sim', 'Não')",
+        hint: 'Feito no CRM, só para propostas: o produto entra no Estoque (marcado "CRM", para completar o cadastro) quando a proposta for aceita',
+      },
       { name: 'nome_proposta', label: 'Nome na Proposta', type: 'text', searchable: true, maxLength: 255, hint: 'Preenchido: sai no lugar do Nome na proposta impressa, no PDF enviado e na página de aprovação do cliente' },
-      { name: 'descricao', label: 'Descrição', type: 'textarea', readOnly: true, searchable: true },
-      { name: 'preco_tabela', label: 'Preço de Venda', type: 'decimal', scale: 2, readOnly: true, listed: true, filterable: true, coluna: 'preco_venda' },
+      { name: 'descricao', label: 'Descrição', type: 'textarea', searchable: true, maxLength: 255, disabledWhen: SO_PRE_CADASTRO },
+      { name: 'preco_tabela', label: 'Preço de Venda', type: 'decimal', scale: 2, listed: true, filterable: true, coluna: 'preco_venda', disabledWhen: SO_PRE_CADASTRO },
+      { name: 'unidade_id', label: 'Unidade', type: 'text', required: true, ref: { resource: 'produtos_unidades', labelField: 'sigla' }, disabledWhen: SO_PRE_CADASTRO },
       {
         name: 'unidade_medida',
         label: 'Unidade',
@@ -1408,10 +1424,37 @@ export const RESOURCES: ResourceDef[] = [
         width: 'xs',
         sql: '(SELECT um.sigla FROM cad_produtos_unidades_medida um WHERE um.id = t.unidade_id)',
       },
-      { name: 'servico', label: 'Serviço', type: 'boolean', readOnly: true, listed: true, filterable: true, width: 'xs' },
-      { name: 'ativo', label: 'Ativo', type: 'boolean', readOnly: true, listed: true, filterable: true },
+      { name: 'servico', label: 'Serviço', type: 'boolean', listed: true, filterable: true, width: 'xs', disabledWhen: SO_PRE_CADASTRO },
+      // Pré-cadastro fica inativo no ERP, mas para o CRM está ativo
+      { name: 'ativo', label: 'Ativo', type: 'boolean', readOnly: true, listed: true, filterable: true, sql: '(t.ativo = 1 OR t.crm_pre_cadastro = 1)' },
       { name: 'fotos', label: 'Fotos', type: 'fotos', sql: FOTOS_SQL, hint: 'Até 4 fotos, do computador ou da internet' },
       ...CRIADO_ATUALIZADO_ERP,
+    ],
+  },
+  {
+    // Unidades de medida do ERP (cad_produtos_unidades_medida): só para o combo do pré-cadastro de produto
+    name: 'produtos_unidades',
+    table: 'cad_produtos_unidades_medida',
+    scopeSql: DO_GRUPO('t.grupo_id'),
+    label: 'Unidades de Medida',
+    labelSingular: 'Unidade de Medida',
+    description: 'Unidades de medida do ERP',
+    icon: 'Package',
+    group: 'cadastros',
+    oculto: true,
+    pk: ['id'],
+    autoIncrement: true,
+    labelField: 'sigla',
+    optionsSql: `SELECT t.id AS value, CONCAT(t.sigla, ' - ', t.nome) AS label FROM cad_produtos_unidades_medida t
+                  WHERE COALESCE(t.ativo, 1) = 1 AND ${DO_GRUPO('t.grupo_id')} ORDER BY t.sigla LIMIT 1000`,
+    defaultSort: { field: 'sigla', dir: 'asc' },
+    canCreate: false,
+    canUpdate: false,
+    canDelete: false,
+    fields: [
+      ID,
+      { name: 'sigla', label: 'Sigla', type: 'text', readOnly: true, listed: true, searchable: true },
+      { name: 'nome', label: 'Nome', type: 'text', readOnly: true, listed: true, searchable: true },
     ],
   },
   {

@@ -49,6 +49,7 @@ import { ThemeMode, getInitialTheme, applyTheme } from './utils/theme';
 import { Sessao, lerSessao, salvarSessao, limparSessao, atualizarSessao } from './utils/session';
 import { fecharNoMaster, telaInicial } from './utils/origemMaster';
 import { repetirConsulta } from './utils/intervalo';
+import { RodapeSistema } from './components/RodapeSistema';
 
 export default function App() {
   // ----------------------------------------------------------
@@ -689,6 +690,7 @@ export default function App() {
             {conteudoTela(t)}
           </div>
         ))}
+        <RodapeSistema key={`${sessao.empresa.id}-${usuario?.id ?? ''}`} />
       </div>
     </div>
   );

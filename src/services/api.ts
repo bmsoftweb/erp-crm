@@ -189,6 +189,7 @@ export const mudarStatusNegocio = (id: Id, status: string, motivoPerda?: string)
   enviar('PATCH', `/api/crm/negocios/${encodeURIComponent(String(id))}/status`, { status, motivo_perda: motivoPerda });
 export const fetchFichaNegocio = (id: Id): Promise<FichaNegocio> => get(`/api/crm/negocios/${encodeURIComponent(String(id))}`);
 
+export const lerRodape = (): Promise<{ base: string; grupo: string | null; empresa: string | null; usuario: string | null }> => get('/api/rodape');
 export const buscarProdutos = (q: string): Promise<ProdutoBusca[]> => get(`/api/crm/produtos?q=${encodeURIComponent(q)}`);
 
 /** Ordem de serviço completa para impressão (server/os.ts) */

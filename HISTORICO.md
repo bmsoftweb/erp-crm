@@ -2,6 +2,12 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.239 — 2026-12-14
+
+- Produtos: botão Novo faz um pré-cadastro só para propostas (nome, grupo, preço, unidade, descrição, serviço e fotos; SKU automático como no Estoque). Fica inativo no ERP (cad_produtos.crm_pre_cadastro = 1) e só ele tem esses campos editáveis no CRM; nos produtos do ERP continuam só o Nome na Proposta e as fotos.
+- Proposta aceita (Aprovar ou link do cliente): os pré-cadastros dela viram produto do ERP, ativos e com a marca "CRM" no Estoque até o cadastro ser completado lá (crm_pre_cadastro = 2). SQL em extras/2026-12-14_produtos_pre_cadastro_crm.sql (com reversão).
+- Barra de status no pé da tela, como nos outros módulos: versão, base, grupo, filial e usuário (/api/rodape).
+
 ## 0.0.238 — 2026-12-14
 
 - Entrada (login e link do Master): o banco do login é procurado sempre a partir do banco padrão. A sessão antiga do navegador ("Manter Conectado" de um banco que não existe mais, como o bmerp_000000) não derruba mais a entrada com "Banco de dados indisponível".

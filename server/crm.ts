@@ -244,6 +244,11 @@ export async function aprovarProposta(emp: string, id: string, como = 'aprovada 
     const jaAceita = (outras as any[]).find((o) => o.status === 'aceita');
     if (jaAceita) throw new Error(`A versão v${jaAceita.versao} desta proposta já foi aceita.`);
     await conn.query("UPDATE crm_propostas SET status = 'aceita' WHERE id = ?", [p.id]);
+    // Pré-cadastros do CRM na proposta aceita viram produto do ERP: ativos e marcados para completar no Estoque
+    await conn.query(
+      'UPDATE cad_produtos SET ativo = 1, crm_pre_cadastro = 2 WHERE crm_pre_cadastro = 1 AND id IN (SELECT produto_id FROM crm_proposta_itens WHERE proposta_id = ?)',
+      [p.id],
+    );
     const fechadas = (outras as any[]).map((o) => o.versao).sort((a, b) => a - b);
     if (fechadas.length) {
       await conn.query(
@@ -905,7 +910,7 @@ ${link}` : mensagem;
     const q = `%${String(req.query.q || '').trim()}%`;
     const [rows] = await pool.query<any[]>(
       `SELECT id, codigo_sku, nome, preco_tabela, unidade_medida FROM ${PRODUTOS} produtos
-        WHERE ativo = 1 AND ${DO_GRUPO('grupo_empresas_id')} AND (nome LIKE ? OR codigo_sku LIKE ? OR descricao LIKE ?)
+        WHERE (ativo = 1 OR crm_pre_cadastro = 1) AND ${DO_GRUPO('grupo_empresas_id')} AND (nome LIKE ? OR codigo_sku LIKE ? OR descricao LIKE ?)
         ORDER BY nome LIMIT 20`,
       [empresaDa(res), q, q, q],
     );
