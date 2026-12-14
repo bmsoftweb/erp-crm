@@ -2,6 +2,10 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.243 — 2026-12-14
+
+- Propostas: o negócio criado pela proposta (botão "+" ou ao salvar sem negócio) vem com o nome "cliente - 1º produto da proposta"; sem itens ainda, cliente + título da proposta.
+
 ## 0.0.242 — 2026-12-14
 
 - Listas: depois de salvar um registro (edição ou inclusão), a lista volta com a linha dele selecionada (seta azul) e à vista. Toda lista passa a ter linha selecionada, não só as com painel de detalhe.

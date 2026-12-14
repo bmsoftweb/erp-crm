@@ -139,10 +139,11 @@ export const DocumentoEditor: React.FC<DocumentoEditorProps> = ({
     if (!lista.length) throw new Error('Cadastre um funil com etapas antes de incluir o negócio.');
     return lista;
   };
-  /** Título padrão do negócio novo: cliente + título da proposta */
+  /** Título padrão do negócio novo: cliente + 1º produto da proposta (sem itens ainda, o título da proposta) */
   const tituloNegocioPadrao = () => {
     const cliente = (opcoes.pessoas || []).find((o) => String(o.value) === String(cab.pessoa_id))?.label.replace(/ \(inativo\)$/, '');
-    return [cliente, cab.titulo.trim()].filter(Boolean).join(' - ').slice(0, 255);
+    const produto = itens[0]?.produto_nome?.trim() || cab.titulo.trim();
+    return [cliente, produto].filter(Boolean).join(' - ').slice(0, 255);
   };
   const abrirNegocioRapido = async () => {
     try {
@@ -511,12 +512,12 @@ export const DocumentoEditor: React.FC<DocumentoEditorProps> = ({
                   className={`${INPUT_CLASS} w-full`}
                 />
                 </div>
-                {/* Negócio novo (cliente + título da proposta): na inclusão e enquanto o negócio pode ser trocado (ex.: cópia do Clonar) */}
+                {/* Negócio novo (cliente + produto): na inclusão e enquanto o negócio pode ser trocado (ex.: cópia do Clonar) */}
                 {ehProposta && (id ? Boolean(doc?.troca_negocio) : !negocioId) && (
                   <button
                     type="button"
                     onClick={abrirNegocioRapido}
-                    title="Incluir um negócio novo para esta proposta (cliente + título da proposta)"
+                    title="Incluir um negócio novo para esta proposta (cliente + produto)"
                     className="shrink-0 h-[38px] w-[38px] flex items-center justify-center rounded-lg border border-stone-300 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 hover:text-blue-600 cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
