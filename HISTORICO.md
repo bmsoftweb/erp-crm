@@ -2,6 +2,11 @@
 
 Mais recente primeiro. PATCH a cada envio ao GitHub; MAJOR/MINOR só quando pedido.
 
+## 0.0.242 — 2026-12-14
+
+- Listas: depois de salvar um registro (edição ou inclusão), a lista volta com a linha dele selecionada (seta azul) e à vista. Toda lista passa a ter linha selecionada, não só as com painel de detalhe.
+- Propostas: o "+" de negócio novo aparece também na edição, enquanto o negócio pode ser trocado (ex.: a cópia do Clonar).
+
 ## 0.0.241 — 2026-12-14
 
 - Produtos: SKU digitado no pré-cadastro (Novo e edição); em branco continua automático (SKU-000123). SKU repetido no grupo avisa "Já existe um produto com este SKU nesta empresa."

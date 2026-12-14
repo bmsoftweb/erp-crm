@@ -511,8 +511,8 @@ export const DocumentoEditor: React.FC<DocumentoEditorProps> = ({
                   className={`${INPUT_CLASS} w-full`}
                 />
                 </div>
-                {/* Inclusão rápida do negócio esquecido: cliente + título da proposta */}
-                {ehProposta && !id && !negocioId && (
+                {/* Negócio novo (cliente + título da proposta): na inclusão e enquanto o negócio pode ser trocado (ex.: cópia do Clonar) */}
+                {ehProposta && (id ? Boolean(doc?.troca_negocio) : !negocioId) && (
                   <button
                     type="button"
                     onClick={abrirNegocioRapido}

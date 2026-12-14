@@ -611,6 +611,21 @@ export const CrudView: React.FC<CrudViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, temDetalhe, visao]);
 
+  /** Registro recém-salvo: quando a lista recarregar, a seleção (seta) volta para a linha dele, à vista */
+  const voltarPara = useRef<string | null>(null);
+  useEffect(() => {
+    const id = voltarPara.current;
+    if (!id) return;
+    voltarPara.current = null;
+    const linha = rows.find((r) => recordId(r) === id);
+    if (!linha) return; // saiu desta página (ordem ou filtro): fica como está
+    painelFechado.current = false;
+    setSelecionado(linha);
+    requestAnimationFrame(() =>
+      document.querySelector(`tr[data-linha="${CSS.escape(`${resource.name}:${id}`)}"]`)?.scrollIntoView({ block: 'nearest' }),
+    );
+  }, [rows, recordId, resource.name]);
+
   /** Muda quando uma ação da lista (ex.: importação) pode ter criado registros referenciados */
   const [versaoCombos, setVersaoCombos] = useState(0);
 
@@ -832,9 +847,11 @@ export const CrudView: React.FC<CrudViewProps> = ({
     if (aba.record) {
       const r = await updateRecord(resource.name, recordId(aba.record), payload);
       onToast(`${resource.labelSingular} atualizado com sucesso.${r.aviso ? ` ${r.aviso}` : ''}`);
+      voltarPara.current = recordId(aba.record);
     } else {
       const r = await createRecord(resource.name, payload);
       onToast(`${resource.labelSingular} incluído com sucesso.${r.aviso ? ` ${r.aviso}` : ''}`);
+      if (r.id != null && resource.pk.length === 1) voltarPara.current = String(r.id);
     }
     invalidateOptions(resource.name);
     fecharAba(aba.key);
@@ -933,18 +950,16 @@ export const CrudView: React.FC<CrudViewProps> = ({
   const linhaGrade = (row: RegistroCrud, nivel: 0 | 1) => {
                 const id = recordId(row);
                 const abertaEmAba = abas.some((a) => a.key === `edit:${id}`);
-                const estaSelecionada = temDetalhe && selecionado !== null && recordId(selecionado) === id;
+                // Toda lista tem a linha selecionada (seta azul); com detalhe, ela também alimenta o painel de baixo
+                const estaSelecionada = selecionado !== null && recordId(selecionado) === id;
                 return (
                   <tr
                     key={id}
-                    onClick={
-                      temDetalhe
-                        ? () => {
-                            painelFechado.current = false;
-                            setSelecionado(row);
-                          }
-                        : undefined
-                    }
+                    data-linha={`${resource.name}:${id}`}
+                    onClick={() => {
+                      painelFechado.current = false;
+                      setSelecionado(row);
+                    }}
                     onDoubleClick={() => !aoDuploClique?.(row) && resource.canUpdate && abrirAbaEdicao(row)}
                     className={`group transition-colors ${temDetalhe ? 'cursor-pointer' : ''} ${
                       estaSelecionada
